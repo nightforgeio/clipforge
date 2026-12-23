@@ -104,7 +104,7 @@ class RecordingService : Service(), OverlayController.Callbacks, ScreenRecorderE
             var type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0
             if (Build.VERSION.SDK_INT >= 30 && micGranted && (settings.micEnabled || settings.internalAudioEnabled)) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
             val camGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-            if (Build.VERSION.SDK_INT >= 29 && settings.facecamEnabled && camGranted) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+            if (Build.VERSION.SDK_INT >= 30 && settings.facecamEnabled && camGranted) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
             ServiceCompat.startForeground(this, RecorderNotifications.ID_RECORDING, notification(), type)
         } catch (e: Exception) {
             Log.e(TAG, "startForeground failed", e)
