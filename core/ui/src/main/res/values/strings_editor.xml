@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tab_edit">Edit</string>
+    <string name="editor_new_project">New project from videos</string>
+    <string name="editor_project_default_name">Project</string>
+    <string name="editor_empty_title">No projects yet</string>
+    <string name="editor_empty_message">Pick one or more videos to start. Projects are saved automatically as drafts.</string>
+    <string name="editor_project_meta">%1$d clips · %2$s · %3$s</string>
+    <string name="editor_rename">Rename</string>
+    <string name="editor_delete_title">Delete this project?</string>
+    <string name="editor_delete_message">“%1$s” and its edits will be deleted. The original videos are not touched.</string>
+    <string name="editor_import_failed">Could not read that file as a video.</string>
+    <string name="editor_load_failed_title">Project could not be opened</string>
+    <string name="editor_load_failed_message">The draft file is missing or damaged. You can restore it from a backup in Settings.</string>
+    <string name="editor_no_clips">Add a video to begin</string>
+    <string name="editor_undo">Undo</string>
+    <string name="editor_redo">Redo</string>
+    <string name="editor_play">Play</string>
+
+    <string name="editor_tool_clip">Clip</string>
+    <string name="editor_tool_crop">Crop</string>
+    <string name="editor_tool_filter">Filters</string>
+    <string name="editor_tool_adjust">Colour</string>
+    <string name="editor_tool_text">Text</string>
+    <string name="editor_tool_captions">Captions</string>
+    <string name="editor_tool_audio">Audio</string>
+    <string name="editor_tool_fades">Fades</string>
+    <string name="editor_tool_export">Export</string>
+
+    <string name="editor_add_video">Add video</string>
+    <string name="editor_split">Split</string>
+    <string name="editor_cut_mark">Cut: mark start</string>
+    <string name="editor_cut_apply">Cut: remove to here</string>
+    <string name="editor_cut_hint">Cut starts at %1$s. Move the playhead to where the cut ends, then tap the button again.</string>
+    <string name="editor_freeze">Freeze frame</string>
+    <string name="editor_duplicate">Duplicate</string>
+    <string name="editor_move_left">Move left</string>
+    <string name="editor_move_right">Move right</string>
+    <string name="editor_trim">Trim</string>
+    <string name="editor_speed">Speed</string>
+    <string name="editor_slowmo">slow-mo</string>
+    <string name="editor_mute">Mute clip</string>
+    <string name="editor_volume">Volume</string>
+    <string name="editor_zoom">Zoom</string>
+
+    <string name="editor_aspect">Frame shape</string>
+    <string name="editor_aspect_original">Original</string>
+    <string name="editor_aspect_hint">16:9 is for YouTube videos, 9:16 for Shorts, 1:1 for posts. The picture is cropped to fill the frame.</string>
+
+    <string name="filter_none">None</string>
+    <string name="filter_bw">Black &amp; white</string>
+    <string name="filter_sepia">Sepia</string>
+    <string name="filter_warm">Warm</string>
+    <string name="filter_cool">Cool</string>
+    <string name="filter_vivid">Vivid</string>
+    <string name="filter_faded">Faded</string>
+    <string name="adjust_brightness">Brightness</string>
+    <string name="adjust_contrast">Contrast</string>
+    <string name="adjust_saturation">Saturation</string>
+    <string name="adjust_warmth">Warmth</string>
+    <string name="adjust_reset">Reset colour</string>
+
+    <string name="editor_add_text">Add text</string>
+    <string name="editor_stickers">Stickers</string>
+    <string name="editor_layers">Text and stickers</string>
+    <string name="editor_overlay_timing">Visible from – to</string>
+    <string name="editor_pos_x">Horizontal position</string>
+    <string name="editor_pos_y">Vertical position</string>
+    <string name="editor_size">Size</string>
+
+    <string name="editor_captions_hint">Type captions at the playhead, or import an .srt file. Automatic speech-to-text is not included yet.</string>
+    <string name="editor_add_caption">Add caption here</string>
+    <string name="editor_edit_caption">Edit caption</string>
+    <string name="editor_srt_import">Import .srt</string>
+    <string name="editor_srt_export">Save .srt</string>
+
+    <string name="editor_add_music">Add music</string>
+    <string name="editor_voice_record">Record voiceover</string>
+    <string name="editor_voice_stop">Stop recording</string>
+    <string name="editor_voice_hint">Voiceover starts at the playhead. Use headphones so the video sound is not recorded.</string>
+    <string name="editor_voice_recording">Recording voiceover… speak now.</string>
+    <string name="editor_voice_permission">ClipForge needs the microphone to record your voiceover. The recording stays on your phone.</string>
+    <string name="editor_starts_at">Starts at</string>
+    <string name="editor_voice_effect">Voice effect</string>
+    <string name="voice_none">Normal</string>
+    <string name="voice_deep">Deep</string>
+    <string name="voice_high">High</string>
+    <string name="voice_chipmunk">Chipmunk</string>
+
+    <string name="editor_transition">Transition between clips</string>
+    <string name="transition_none">None</string>
+    <string name="transition_black">Dip to black</string>
+    <string name="transition_white">Dip to white</string>
+    <string name="editor_transition_length">Transition length</string>
+    <string name="editor_transition_needs_two">Add a second clip to see transitions.</string>
+    <string name="editor_clip_fades">Selected clip</string>
+    <string name="editor_fade_in">Fade in</string>
+    <string name="editor_fade_out">Fade out</string>
+
+    <string name="editor_export_resolution">Resolution (short side)</string>
+    <string name="editor_export_quality">Quality / compression</string>
+    <string name="quality_small">Small file</string>
+    <string name="quality_balanced">Balanced</string>
+    <string name="quality_high">High quality</string>
+    <string name="editor_export_estimate">Output %1$s, about %2$s</string>
+    <string name="editor_export_keep_open">Keep ClipForge open while exporting.</string>
+    <string name="editor_export_start">Export video</string>
+    <string name="editor_exporting">Exporting… %1$d%%</string>
+    <string name="editor_export_done">Export finished</string>
+    <string name="editor_saved_gallery">Saved to your gallery (Movies/ClipForge).</string>
+    <string name="editor_gallery_legacy">Open Library, choose this file and “Save to gallery” to allow storage access.</string>
+    <string name="editor_gallery_failed">Could not save to the gallery.</string>
+
+    <string name="editor_msg_nothing_split">Move the playhead inside a clip, away from its edges, to split.</string>
+    <string name="editor_msg_nothing_cut">Choose two different points to cut between, leaving some video.</string>
+    <string name="editor_msg_freeze_failed">Could not grab a frame at this position.</string>
+    <string name="editor_msg_audio_import_failed">Could not read that audio file.</string>
+    <string name="editor_msg_voice_failed">Voiceover could not be recorded. Check the microphone permission.</string>
+    <string name="editor_msg_source_missing">A source video is missing or no longer accessible. Delete that clip or re-add the video.</string>
+    <string name="editor_msg_srt_saved">Captions saved:</string>
+    <string name="editor_msg_srt_imported">Captions imported:</string>
+    <string name="editor_msg_exported">Exported:</string>
+    <string name="editor_msg_export_failed">Export failed:</string>
+</resources>

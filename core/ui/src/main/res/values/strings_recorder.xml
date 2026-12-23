@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="action_ok">OK</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_resume">Resume</string>
+    <string name="action_stop">Stop</string>
+    <string name="action_marker">Marker</string>
+    <string name="action_save_replay">Save last %1$d seconds</string>
+    <string name="action_save_replay_short">Save replay</string>
+    <string name="action_draw">Draw on screen</string>
+    <string name="action_draw_color">Change pen colour</string>
+    <string name="action_draw_clear">Clear drawing</string>
+    <string name="app_watermark_default">ClipForge</string>
+    <string name="overlay_handle_description">ClipForge recording controls</string>
+    <string name="tab_record">Record</string>
+    <string name="tile_label">Record screen</string>
+    <string name="tile_label_stop">Stop recording</string>
+
+    <string name="notif_channel_recording">Recording controls</string>
+    <string name="notif_channel_result">Recording results</string>
+    <string name="notif_starting">Recording starts in…</string>
+    <string name="notif_recording">Recording screen</string>
+    <string name="notif_replay_running">Instant replay is on</string>
+    <string name="notif_paused">Recording paused</string>
+    <string name="notif_markers">Markers: %1$d</string>
+    <string name="notif_saved">Recording saved</string>
+    <string name="notif_replay_saved">Replay saved</string>
+
+    <string name="rec_ready">Ready to record</string>
+    <string name="rec_start">Start recording</string>
+    <string name="rec_start_replay">Start instant replay (%1$d s)</string>
+    <string name="rec_start_hint">Android will ask you to confirm screen capture each time. You can also start from the quick settings tile.</string>
+    <string name="rec_starting_in">Recording starts in</string>
+    <string name="rec_recording">Recording</string>
+    <string name="rec_paused">Paused</string>
+    <string name="rec_replay_active">Instant replay is listening</string>
+    <string name="rec_replay_buffered">Replay buffer: %1$d / %2$d s</string>
+    <string name="rec_markers_count">Highlight markers: %1$d</string>
+    <string name="rec_saving">Saving your video…</string>
+    <string name="rec_saved">Saved:</string>
+    <string name="rec_replay_saved">Replay saved:</string>
+    <string name="rec_replay_not_ready">Replay buffer is not ready yet. Try again in a few seconds.</string>
+
+    <string name="rec_recovery_title">Unfinished recordings found</string>
+    <string name="rec_recovery_body">Last time ClipForge was closed unexpectedly. Playable recordings kept: %1$d. Damaged files removed: %2$d.</string>
+
+    <string name="rec_plan_title">Recording quality</string>
+    <string name="rec_plan_recommended">Best for this phone: %1$dp at %2$d fps</string>
+    <string name="rec_plan_storage">Free space: %1$s (about %2$d minutes)</string>
+
+    <string name="rec_section_video">Video</string>
+    <string name="rec_section_audio">Audio</string>
+    <string name="rec_section_behavior">Behaviour</string>
+    <string name="rec_section_guides">Guides</string>
+    <string name="rec_auto">Auto</string>
+    <string name="rec_off">Off</string>
+    <string name="rec_resolution">Resolution</string>
+    <string name="rec_fps">Frame rate</string>
+    <string name="rec_fps_limited">This phone’s encoder may not support 60 fps at this size. ClipForge will use the highest supported rate.</string>
+    <string name="rec_bitrate_auto">Automatic bitrate</string>
+    <string name="rec_bitrate_auto_desc">Picks a bitrate that fits the resolution and frame rate.</string>
+    <string name="rec_bitrate">Bitrate</string>
+    <string name="rec_mic">Record microphone</string>
+    <string name="rec_mic_desc">Your voice commentary.</string>
+    <string name="rec_mic_volume">Microphone volume</string>
+    <string name="rec_internal">Record internal audio</string>
+    <string name="rec_internal_desc">Game and app sound. Some apps block this.</string>
+    <string name="rec_internal_unsupported">Internal audio capture needs Android 10 or newer.</string>
+    <string name="rec_internal_volume">Internal audio volume</string>
+    <string name="rec_countdown">Countdown</string>
+    <string name="rec_replay">Instant replay buffer</string>
+    <string name="rec_replay_desc">Keeps the last 30 or 60 seconds in memory so you can save a great moment after it happened.</string>
+    <string name="rec_split">Auto split</string>
+    <string name="rec_split_desc">Starts a new file every few minutes. If the phone crashes, only the current part is at risk.</string>
+    <string name="rec_floating">Floating button</string>
+    <string name="rec_floating_desc">Pause, marker, drawing and stop on top of any app. It is visible in the video, semi-transparent.</string>
+    <string name="rec_thermal">Overheating protection</string>
+    <string name="rec_thermal_desc">Lowers bitrate when the phone gets hot and saves and stops if it becomes critical.</string>
+    <string name="rec_watermark">Watermark</string>
+    <string name="rec_watermark_desc">Shows your text in the corner of the video.</string>
+    <string name="rec_watermark_text">Watermark text</string>
+    <string name="rec_low_storage">Warn when free space is below</string>
+
+    <string name="rec_touches_title">Show touches in videos</string>
+    <string name="rec_touches_body">Android can draw a dot where you tap, and it is captured in the recording. This is a system option: open Developer options and turn on “Show taps”. If you do not see Developer options, open About phone and tap Build number 7 times.</string>
+    <string name="rec_touches_open">Open Developer options</string>
+
+    <string name="rec_ask_mic_title">Allow the microphone?</string>
+    <string name="rec_ask_mic_body">ClipForge needs the microphone permission to record your voice. Android also requires it to capture internal audio. Audio goes only into your video file.</string>
+    <string name="rec_ask_notif_title">Allow notifications?</string>
+    <string name="rec_ask_notif_body">Recording shows a notification with Pause, Marker and Stop buttons. Without it, recording still works but you cannot control it from the notification shade.</string>
+    <string name="rec_ask_overlay_title">Allow display over other apps?</string>
+    <string name="rec_ask_overlay_body">Needed for the floating button, on-screen drawing, the countdown and the watermark. You can continue without it.</string>
+    <string name="rec_open_settings">Open settings</string>
+    <string name="rec_continue_without">Continue without</string>
+
+    <string name="rec_warn_low_storage">Storage is running low. Recording will stop automatically to protect your video.</string>
+    <string name="rec_warn_thermal">The phone is getting warm. If it overheats, ClipForge will lower quality or stop safely.</string>
+    <string name="rec_warn_bitrate_reduced">Quality was lowered to keep recording smooth.</string>
+    <string name="rec_warn_mic_unavailable">The microphone could not be opened. Another app may be using it.</string>
+    <string name="rec_warn_internal_unavailable">Internal audio could not be captured. Some apps do not allow it.</string>
+    <string name="rec_warn_no_audio_permission">Microphone permission is off, so this recording has no sound.</string>
+    <string name="rec_warn_no_overlay">Display-over-apps is off: no floating button or watermark in this recording.</string>
+    <string name="rec_warn_frames_dropped">Storage was too slow and some frames were skipped.</string>
+
+    <string name="rec_error_low_storage">Not enough free space to start recording.</string>
+    <string name="rec_error_projection">Screen capture could not start.</string>
+    <string name="rec_error_projection_denied">Screen capture was not allowed, so nothing was recorded.</string>
+    <string name="rec_error_projection_unavailable">This device cannot show the screen capture prompt.</string>
+    <string name="rec_error_start_service">Could not start the recorder. Please try again from the app.</string>
+    <string name="rec_error_encoder">The video encoder failed. Try a lower resolution or 30 fps.</string>
+    <string name="rec_error_write">Could not write the video file. Your recording so far was saved if possible.</string>
+    <string name="rec_error_thermal">The phone overheated, so recording was saved and stopped.</string>
+    <string name="rec_error_storage_full">Storage is almost full, so recording was saved and stopped.</string>
+    <string name="rec_error_unknown">Recording stopped unexpectedly.</string>
+</resources>

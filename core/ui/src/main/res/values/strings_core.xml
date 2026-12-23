@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="action_back">Back</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_delete">Delete</string>
+
+    <string name="tab_create">Create</string>
+    <string name="tab_library">Library</string>
+
+    <string name="library_search_hint">Search your files</string>
+    <string name="library_clear_search">Clear search</string>
+    <string name="library_filter_all">All</string>
+    <string name="library_filter_recordings">Recordings</string>
+    <string name="library_filter_exports">Exports</string>
+    <string name="library_filter_designs">Designs</string>
+    <string name="library_empty_title">Nothing here yet</string>
+    <string name="library_empty_message">Recordings, exported videos and thumbnails you make in ClipForge will show up here.</string>
+    <string name="library_no_results_title">No matches</string>
+    <string name="library_no_results_message">Try a different search or filter.</string>
+    <string name="library_more">More actions</string>
+    <string name="library_open">Open</string>
+    <string name="library_edit">Edit in editor</string>
+    <string name="library_share">Share</string>
+    <string name="library_save_gallery">Save to gallery</string>
+    <string name="library_delete_title">Delete this file?</string>
+    <string name="library_delete_message">“%1$s” will be permanently deleted from this phone.</string>
+    <string name="library_saved">Saved to</string>
+    <string name="library_deleted">File deleted</string>
+    <string name="library_failed">Something went wrong:</string>
+    <string name="library_storage_permission_needed">Storage permission is needed on this Android version to save to the gallery.</string>
+
+    <string name="onb_skip">Skip</string>
+    <string name="onb_next">Next</string>
+    <string name="onb_start">Start creating</string>
+    <string name="onb_review_permissions">Review permissions</string>
+    <string name="onb1_title">Welcome to ClipForge</string>
+    <string name="onb1_body">Record, edit and publish your videos from one app. Everything works offline on your phone.</string>
+    <string name="onb2_title">Record your screen</string>
+    <string name="onb2_body">Start from the Record tab, the floating button or the quick settings tile. Add your voice, game audio and highlight markers.</string>
+    <string name="onb3_title">Edit like a pro</string>
+    <string name="onb3_body">Trim, split, add text, filters, music and voiceover on a simple timeline. Your drafts save automatically.</string>
+    <string name="onb4_title">Creator tools included</string>
+    <string name="onb4_body">Thumbnails, banners, intros, a teleprompter, scripts, checklists and a content calendar with reminders.</string>
+    <string name="onb5_title">Private by design</string>
+    <string name="onb5_body">No ads, no tracking, no login and no internet permission. ClipForge asks only for what each feature needs, and explains why.</string>
+
+    <string name="settings_title">Settings</string>
+    <string name="settings_appearance">Appearance</string>
+    <string name="settings_theme">Theme</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="settings_language">Language</string>
+    <string name="settings_data">Your data</string>
+    <string name="settings_backup">Back up projects</string>
+    <string name="settings_backup_desc">Save projects, notes, designs, calendar and settings to a .zip file. Videos are not included.</string>
+    <string name="settings_backup_done">Backup saved. Files:</string>
+    <string name="settings_backup_error">Backup problem:</string>
+    <string name="settings_restore">Restore backup</string>
+    <string name="settings_restore_desc">Replace current projects and settings with a backup file.</string>
+    <string name="settings_restore_done">Backup restored. Files:</string>
+    <string name="settings_restore_confirm_title">Replace current data?</string>
+    <string name="settings_restore_confirm_message">Your current projects, notes, designs and settings will be replaced by the contents of the backup.</string>
+    <string name="settings_about">About</string>
+    <string name="settings_permissions">Permissions</string>
+    <string name="settings_permissions_desc">See what ClipForge can access and why</string>
+    <string name="settings_guide">Show the welcome guide again</string>
+    <string name="settings_privacy">Privacy</string>
+    <string name="settings_privacy_desc">ClipForge has no ads, no analytics, no accounts and does not request the internet permission. Your files never leave your phone unless you share them.</string>
+    <string name="settings_version">Version %1$s</string>
+
+    <string name="permissions_title">Permissions</string>
+    <string name="permissions_intro">ClipForge asks only for what a feature needs, when you use it. Here is everything it can ask for.</string>
+    <string name="perm_status_granted">Allowed</string>
+    <string name="perm_status_off">Not allowed</string>
+    <string name="perm_status_info">Info</string>
+    <string name="perm_grant">Allow</string>
+    <string name="perm_open_settings">Open app settings</string>
+    <string name="perm_mic_title">Microphone</string>
+    <string name="perm_mic_why">Records your voice while screen recording and for voiceovers. Android also requires this permission to capture internal (game or app) audio. Audio is saved only into your own video files.</string>
+    <string name="perm_notif_title">Notifications</string>
+    <string name="perm_notif_why">Shows recording controls (pause, stop, marker) while recording, export progress, and your content calendar reminders.</string>
+    <string name="perm_overlay_title">Display over other apps</string>
+    <string name="perm_overlay_why">Needed for the floating record button, drawing on screen, the countdown and the watermark. Without it, recording still works from the app, the notification and the quick tile.</string>
+    <string name="perm_projection_title">Screen capture</string>
+    <string name="perm_projection_why">Android shows its own confirmation every time you start recording. ClipForge cannot record your screen without it, and it stops as soon as you stop.</string>
+    <string name="perm_storage_title">Storage (Android 9 and older)</string>
+    <string name="perm_storage_why">Only on old Android versions: lets ClipForge copy finished videos and images into your gallery folders. Newer Android versions do not need it.</string>
+    <string name="perm_fgs_title">Foreground service</string>
+    <string name="perm_fgs_why">Keeps recording alive when you switch apps, and shows a notification while it does. No prompt is shown.</string>
+    <string name="perm_boot_title">Run after restart</string>
+    <string name="perm_boot_why">Lets ClipForge re-arm your calendar reminders after the phone restarts. It does nothing else at startup.</string>
+    <string name="perm_internet_title">Internet: not requested</string>
+    <string name="perm_internet_why">ClipForge does not have internet access, so nothing can be uploaded, tracked or shown as ads.</string>
+</resources>

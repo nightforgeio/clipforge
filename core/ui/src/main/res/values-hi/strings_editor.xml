@@ -1,0 +1,124 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tab_edit">एडिट</string>
+    <string name="editor_new_project">वीडियो से नया प्रोजेक्ट</string>
+    <string name="editor_project_default_name">प्रोजेक्ट</string>
+    <string name="editor_empty_title">अभी कोई प्रोजेक्ट नहीं</string>
+    <string name="editor_empty_message">शुरू करने के लिए एक या ज़्यादा वीडियो चुनें। प्रोजेक्ट अपने-आप ड्राफ़्ट के रूप में सेव होते हैं।</string>
+    <string name="editor_project_meta">%1$d क्लिप · %2$s · %3$s</string>
+    <string name="editor_rename">नाम बदलें</string>
+    <string name="editor_delete_title">यह प्रोजेक्ट हटाएँ?</string>
+    <string name="editor_delete_message">“%1$s” और उसके बदलाव हट जाएँगे। मूल वीडियो को कुछ नहीं होगा।</string>
+    <string name="editor_import_failed">उस फ़ाइल को वीडियो की तरह नहीं पढ़ा जा सका।</string>
+    <string name="editor_load_failed_title">प्रोजेक्ट नहीं खुल सका</string>
+    <string name="editor_load_failed_message">ड्राफ़्ट फ़ाइल गायब या खराब है। आप सेटिंग्स में बैकअप से इसे बहाल कर सकते हैं।</string>
+    <string name="editor_no_clips">शुरू करने के लिए वीडियो जोड़ें</string>
+    <string name="editor_undo">पहले जैसा करें</string>
+    <string name="editor_redo">दोबारा करें</string>
+    <string name="editor_play">चलाएँ</string>
+
+    <string name="editor_tool_clip">क्लिप</string>
+    <string name="editor_tool_crop">क्रॉप</string>
+    <string name="editor_tool_filter">फ़िल्टर</string>
+    <string name="editor_tool_adjust">रंग</string>
+    <string name="editor_tool_text">टेक्स्ट</string>
+    <string name="editor_tool_captions">कैप्शन</string>
+    <string name="editor_tool_audio">ऑडियो</string>
+    <string name="editor_tool_fades">फ़ेड</string>
+    <string name="editor_tool_export">एक्सपोर्ट</string>
+
+    <string name="editor_add_video">वीडियो जोड़ें</string>
+    <string name="editor_split">स्प्लिट</string>
+    <string name="editor_cut_mark">कट: शुरुआत चुनें</string>
+    <string name="editor_cut_apply">कट: यहाँ तक हटाएँ</string>
+    <string name="editor_cut_hint">कट %1$s से शुरू होता है। प्लेहेड को कट के अंत पर ले जाएँ, फिर बटन दोबारा दबाएँ।</string>
+    <string name="editor_freeze">फ़्रीज़ फ़्रेम</string>
+    <string name="editor_duplicate">डुप्लिकेट</string>
+    <string name="editor_move_left">बाएँ ले जाएँ</string>
+    <string name="editor_move_right">दाएँ ले जाएँ</string>
+    <string name="editor_trim">ट्रिम</string>
+    <string name="editor_speed">स्पीड</string>
+    <string name="editor_slowmo">स्लो-मो</string>
+    <string name="editor_mute">क्लिप म्यूट करें</string>
+    <string name="editor_volume">वॉल्यूम</string>
+    <string name="editor_zoom">ज़ूम</string>
+
+    <string name="editor_aspect">फ़्रेम का आकार</string>
+    <string name="editor_aspect_original">मूल</string>
+    <string name="editor_aspect_hint">16:9 YouTube वीडियो के लिए, 9:16 Shorts के लिए, 1:1 पोस्ट के लिए। फ़्रेम भरने के लिए तस्वीर क्रॉप होती है।</string>
+
+    <string name="filter_none">कोई नहीं</string>
+    <string name="filter_bw">ब्लैक एंड व्हाइट</string>
+    <string name="filter_sepia">सेपिया</string>
+    <string name="filter_warm">गर्म</string>
+    <string name="filter_cool">ठंडा</string>
+    <string name="filter_vivid">चटकीला</string>
+    <string name="filter_faded">फ़ीका</string>
+    <string name="adjust_brightness">ब्राइटनेस</string>
+    <string name="adjust_contrast">कंट्रास्ट</string>
+    <string name="adjust_saturation">सैचुरेशन</string>
+    <string name="adjust_warmth">गर्माहट</string>
+    <string name="adjust_reset">रंग रीसेट करें</string>
+
+    <string name="editor_add_text">टेक्स्ट जोड़ें</string>
+    <string name="editor_stickers">स्टिकर</string>
+    <string name="editor_layers">टेक्स्ट और स्टिकर</string>
+    <string name="editor_overlay_timing">कब से कब तक दिखे</string>
+    <string name="editor_pos_x">आड़ी स्थिति</string>
+    <string name="editor_pos_y">खड़ी स्थिति</string>
+    <string name="editor_size">आकार</string>
+
+    <string name="editor_captions_hint">प्लेहेड पर कैप्शन टाइप करें या .srt फ़ाइल इम्पोर्ट करें। अपने-आप बोले को लिखना (स्पीच-टू-टेक्स्ट) अभी शामिल नहीं है।</string>
+    <string name="editor_add_caption">यहाँ कैप्शन जोड़ें</string>
+    <string name="editor_edit_caption">कैप्शन बदलें</string>
+    <string name="editor_srt_import">.srt इम्पोर्ट</string>
+    <string name="editor_srt_export">.srt सहेजें</string>
+
+    <string name="editor_add_music">संगीत जोड़ें</string>
+    <string name="editor_voice_record">वॉइसओवर रिकॉर्ड करें</string>
+    <string name="editor_voice_stop">रिकॉर्डिंग रोकें</string>
+    <string name="editor_voice_hint">वॉइसओवर प्लेहेड से शुरू होता है। हेडफ़ोन लगाएँ ताकि वीडियो की आवाज़ रिकॉर्ड न हो।</string>
+    <string name="editor_voice_recording">वॉइसओवर रिकॉर्ड हो रहा है… अब बोलें।</string>
+    <string name="editor_voice_permission">वॉइसओवर रिकॉर्ड करने के लिए ClipForge को माइक्रोफ़ोन चाहिए। रिकॉर्डिंग आपके फ़ोन पर ही रहती है।</string>
+    <string name="editor_starts_at">शुरू होता है</string>
+    <string name="editor_voice_effect">आवाज़ का इफ़ेक्ट</string>
+    <string name="voice_none">सामान्य</string>
+    <string name="voice_deep">भारी</string>
+    <string name="voice_high">ऊँची</string>
+    <string name="voice_chipmunk">चिपमंक</string>
+
+    <string name="editor_transition">क्लिप के बीच ट्रांज़िशन</string>
+    <string name="transition_none">कोई नहीं</string>
+    <string name="transition_black">काले में डूबना</string>
+    <string name="transition_white">सफ़ेद में डूबना</string>
+    <string name="editor_transition_length">ट्रांज़िशन की लंबाई</string>
+    <string name="editor_transition_needs_two">ट्रांज़िशन देखने के लिए दूसरी क्लिप जोड़ें।</string>
+    <string name="editor_clip_fades">चुनी हुई क्लिप</string>
+    <string name="editor_fade_in">फ़ेड इन</string>
+    <string name="editor_fade_out">फ़ेड आउट</string>
+
+    <string name="editor_export_resolution">रिज़ॉल्यूशन (छोटी भुजा)</string>
+    <string name="editor_export_quality">क्वालिटी / कंप्रेशन</string>
+    <string name="quality_small">छोटी फ़ाइल</string>
+    <string name="quality_balanced">संतुलित</string>
+    <string name="quality_high">उच्च क्वालिटी</string>
+    <string name="editor_export_estimate">आउटपुट %1$s, लगभग %2$s</string>
+    <string name="editor_export_keep_open">एक्सपोर्ट के दौरान ClipForge खुला रखें।</string>
+    <string name="editor_export_start">वीडियो एक्सपोर्ट करें</string>
+    <string name="editor_exporting">एक्सपोर्ट हो रहा है… %1$d%%</string>
+    <string name="editor_export_done">एक्सपोर्ट पूरा हुआ</string>
+    <string name="editor_saved_gallery">गैलरी में सहेजा गया (Movies/ClipForge)।</string>
+    <string name="editor_gallery_legacy">लाइब्रेरी खोलें, यह फ़ाइल चुनें और स्टोरेज की अनुमति देने के लिए “गैलरी में सहेजें” दबाएँ।</string>
+    <string name="editor_gallery_failed">गैलरी में सहेजा नहीं जा सका।</string>
+
+    <string name="editor_msg_nothing_split">स्प्लिट करने के लिए प्लेहेड को क्लिप के किनारों से दूर, उसके अंदर ले जाएँ।</string>
+    <string name="editor_msg_nothing_cut">कट के लिए दो अलग बिंदु चुनें और कुछ वीडियो बचा रहने दें।</string>
+    <string name="editor_msg_freeze_failed">इस जगह का फ़्रेम नहीं लिया जा सका।</string>
+    <string name="editor_msg_audio_import_failed">वह ऑडियो फ़ाइल नहीं पढ़ी जा सकी।</string>
+    <string name="editor_msg_voice_failed">वॉइसओवर रिकॉर्ड नहीं हो सका। माइक्रोफ़ोन अनुमति जाँचें।</string>
+    <string name="editor_msg_source_missing">कोई स्रोत वीडियो गायब है या अब उपलब्ध नहीं। वह क्लिप हटाएँ या वीडियो दोबारा जोड़ें।</string>
+    <string name="editor_msg_srt_saved">कैप्शन सहेजे गए:</string>
+    <string name="editor_msg_srt_imported">कैप्शन इम्पोर्ट हुए:</string>
+    <string name="editor_msg_exported">एक्सपोर्ट हुआ:</string>
+    <string name="editor_msg_export_failed">एक्सपोर्ट विफल:</string>
+</resources>
