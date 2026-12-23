@@ -65,7 +65,10 @@ import com.clipforge.core.data.formatDuration
 import com.clipforge.core.ui.BigButton
 import com.clipforge.core.ui.BrandLogo
 import com.clipforge.core.ui.CfCard
+import com.clipforge.core.ui.FeatureCard
+import com.clipforge.core.ui.IconChip
 import com.clipforge.core.ui.R
+import com.clipforge.core.ui.heroGradient
 import com.clipforge.feature.editor.PlayerActivity
 import com.clipforge.feature.library.ThumbnailLoader
 import com.clipforge.feature.recorder.Phase
@@ -75,6 +78,9 @@ import com.clipforge.feature.recorder.ScreenshotRequestActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.rounded.Movie
 
 private data class HomeData(val recent: List<File> = emptyList(), val freeBytes: Long = 0L, val recordingBytes: Long = 0L)
 
@@ -107,10 +113,10 @@ fun HomeScreen(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         // Hero panel
-        val bgTop = MaterialTheme.colorScheme.primaryContainer
-        val bgBottom = MaterialTheme.colorScheme.surfaceContainer
-        Box(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(bgTop, bgBottom)), RoundedCornerShape(28.dp)).padding(20.dp)) {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Box(
+            Modifier.fillMaxWidth().background(heroGradient(), RoundedCornerShape(28.dp)).padding(20.dp),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     BrandLogo(Modifier.size(64.dp))
                     Spacer(Modifier.width(16.dp))
@@ -120,6 +126,10 @@ fun HomeScreen(
                     }
                 }
                 Text(stringResource(R.string.home_hero_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SummaryChip(Icons.Rounded.SdStorage, stringResource(R.string.home_storage_free, formatBytes(data.freeBytes)))
+                    SummaryChip(Icons.Rounded.Movie, stringResource(R.string.home_storage_recordings, formatBytes(data.recordingBytes)))
+                }
                 BigButton(stringResource(R.string.home_quick_record), onRecord, Modifier.fillMaxWidth(), Icons.Rounded.FiberManualRecord, enabled = recState.phase == Phase.IDLE)
             }
         }
@@ -128,6 +138,8 @@ fun HomeScreen(
             CfCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(10.dp).clip(CircleShape).background(MaterialTheme.colorScheme.error))
+                        Spacer(Modifier.width(8.dp))
                         Text(stringResource(R.string.home_active_title), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
                         Text(formatDuration(recState.elapsedMs), style = MaterialTheme.typography.titleLarge)
                     }
@@ -160,12 +172,7 @@ fun HomeScreen(
         tiles.chunked(2).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 row.forEach { (labelRes, icon, action) ->
-                    CfCard(Modifier.weight(1f).heightIn(min = 96.dp), onClick = action) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
-                            Text(stringResource(labelRes), style = MaterialTheme.typography.titleSmall, maxLines = 2)
-                        }
-                    }
+                    FeatureCard(stringResource(labelRes), icon, Modifier.weight(1f), onClick = action)
                 }
             }
         }
@@ -184,13 +191,16 @@ fun HomeScreen(
         }
 
         CfCard(Modifier.fillMaxWidth(), onClick = onLibrary) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Rounded.SdStorage, null, tint = MaterialTheme.colorScheme.tertiary)
-                    Spacer(Modifier.width(10.dp))
-                    Text(stringResource(R.string.home_storage_title), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-                    Text(stringResource(R.string.home_see_all), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    IconChip(Icons.Rounded.SdStorage, container = MaterialTheme.colorScheme.tertiaryContainer, tint = MaterialTheme.colorScheme.onTertiaryContainer)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(stringResource(R.string.home_storage_title), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.home_see_all), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                    }
                 }
+                androidx.compose.material3.HorizontalDivider(Modifier.padding(top = 4.dp, bottom = 4.dp))
                 Text(stringResource(R.string.home_storage_free, formatBytes(data.freeBytes)), style = MaterialTheme.typography.bodyMedium)
                 Text(stringResource(R.string.home_storage_recordings, formatBytes(data.recordingBytes)), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -210,8 +220,19 @@ fun HomeScreen(
 }
 
 @Composable
-private fun RecentFileCard(file: File, onEdit: (File) -> Unit) {
-    val context = LocalContext.current
+private fun SummaryChip(icon: ImageVector, text: String) {
+    Row(
+        Modifier.clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.surface.copy(alpha = 0.65f)).padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
+        Text(text, style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+@Composable
+private fun RecentFileCard(file: File, onEdit: (File) -> Unit) {    val context = LocalContext.current
     var thumb by remember(file.absolutePath, file.lastModified()) { androidx.compose.runtime.mutableStateOf<android.graphics.Bitmap?>(null) }
     LaunchedEffect(file.absolutePath, file.lastModified()) {
         thumb = ThumbnailLoader.load(file, 200).bitmap

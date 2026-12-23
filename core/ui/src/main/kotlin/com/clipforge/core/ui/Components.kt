@@ -2,9 +2,13 @@ package com.clipforge.core.ui
 
 import com.clipforge.core.ui.R
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -245,4 +249,43 @@ fun BrandLogo(modifier: Modifier = Modifier) {
         contentDescription = null,
         modifier = modifier.clip(RoundedCornerShape(22.dp)),
     )
+}
+
+/** Soft gradient used by hero panels across the app. */
+@Composable
+fun heroGradient(): Brush = Brush.verticalGradient(
+    listOf(MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.surfaceContainerHigh),
+)
+
+/** Tinted circular icon chip used on feature cards and summary rows. */
+@Composable
+fun IconChip(
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    container: Color = MaterialTheme.colorScheme.primaryContainer,
+    tint: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+) {
+    Box(modifier.size(42.dp).clip(CircleShape).background(container), contentAlignment = Alignment.Center) {
+        Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
+    }
+}
+
+/** Modern action tile: tinted icon chip + label (and optional summary line). */
+@Composable
+fun FeatureCard(
+    title: String,
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    onClick: () -> Unit,
+) {
+    CfCard(modifier.heightIn(min = 112.dp), onClick = onClick) {
+        Column(Modifier.padding(14.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            IconChip(icon)
+            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            if (subtitle != null) {
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
 }
