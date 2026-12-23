@@ -29,11 +29,29 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
+      - name: Materialize signing keystore
+        run: |
+          if [ -n "${{ secrets.CF_KEYSTORE_BASE64 }}" ]; then
+            echo "${{ secrets.CF_KEYSTORE_BASE64 }}" | base64 -d > keystore.jks
+            chmod 600 keystore.jks
+          fi
+
       - name: Run unit tests, lint and build APKs
         run: ./gradlew testDebugUnitTest :app:lintDebug :app:assembleDebug :app:assembleRelease --stacktrace
+        env:
+          CF_KEYSTORE_PATH: ${{ github.workspace }}/keystore.jks
+          CF_KEYSTORE_PASSWORD: ${{ secrets.CF_KEYSTORE_PASSWORD }}
+          CF_KEY_ALIAS: ${{ secrets.CF_KEY_ALIAS }}
+          CF_KEY_PASSWORD: ${{ secrets.CF_KEY_PASSWORD }}
 
-      - name: Upload APK
+      - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: ClipForge-apk
+          name: ClipForge-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+
+      - name: Upload release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClipForge-release-apk
+          path: app/build/outputs/apk/release/*.apk
