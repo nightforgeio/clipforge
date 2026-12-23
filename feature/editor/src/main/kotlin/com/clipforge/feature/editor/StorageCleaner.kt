@@ -40,6 +40,14 @@ object StorageCleaner {
         return count to bytes
     }
 
+    /** True if [file] is currently referenced by any project (fresh reference set). */
+    fun isProtected(file: File, referencedUris: Collection<String>): Boolean {
+        val canon = runCatching { file.canonicalPath }.getOrDefault(file.absolutePath)
+        return referencedUris.mapNotNull { toPath(it) }.any {
+            runCatching { File(it).canonicalPath }.getOrDefault(it) == canon
+        }
+    }
+
     private fun toPath(uriOrPath: String): String? {
         if (uriOrPath.isBlank()) return null
         val raw = when {

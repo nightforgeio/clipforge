@@ -83,7 +83,14 @@ fun StorageManagerPanel(modifier: Modifier = Modifier) {
                         busy = true
                         scope.launch {
                             val files = data?.cleanableFiles.orEmpty()
-                            val (_, freed) = withContext(Dispatchers.IO) { StorageCleaner.clean(files) }
+                            val (_, freed) = withContext(Dispatchers.IO) {
+                                // Re-derive references at cleanup time so a project created after the
+                                // panel's last refresh cannot have its draft media deleted.
+                                val referencedNow = EditorRepository.list().flatMap { p ->
+                                    p.clips.map { it.uri } + p.audio.map { it.uri } + listOfNotNull(p.greenScreen.backgroundImageUri)
+                                }
+                                StorageCleaner.clean(files.filterNot { StorageCleaner.isProtected(it, referencedNow) })
+                            }
                             freedBytes = freed
                             busy = false
                             refresh++

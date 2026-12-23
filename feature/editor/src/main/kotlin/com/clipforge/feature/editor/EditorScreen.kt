@@ -335,7 +335,10 @@ private fun EditorContent(p: Project, vm: EditorViewModel, onBack: () -> Unit, o
                     }
                 },
                 onSeek = { player.pause(); seekTo(it) })
-            Timeline(p, selected?.id, missing) { c -> selectedId = c.id; seekTo(TimelineOps.starts(p)[p.clips.indexOf(c)]) }
+            Timeline(p, selected?.id, missing) { c ->
+                val idx = p.clips.indexOf(c)
+                if (idx >= 0) { selectedId = c.id; seekTo(TimelineOps.starts(p)[idx]) }
+            }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                 Tool.entries.forEach { t ->
                     FilterChip(

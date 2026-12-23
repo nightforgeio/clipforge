@@ -175,7 +175,7 @@ class VideoToolsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun timestamp() = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+    private fun timestamp() = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
 
     private fun mapExport(st: ExportState, onDone: ((File) -> Unit)? = null) {
         when (st) {
