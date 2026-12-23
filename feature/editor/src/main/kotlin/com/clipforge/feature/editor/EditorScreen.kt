@@ -93,6 +93,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -185,6 +186,8 @@ private fun EditorContent(p: Project, vm: EditorViewModel, onBack: () -> Unit, o
 
     /* ---- player ---- */
     val player = remember { ExoPlayer.Builder(context).build() }
+    val audioSpecs = p.audio.map { Triple(it.id, it.uri, it.durationMs) }
+    val audioPlayers = remember { mutableMapOf<String, ExoPlayer>() }
     DisposableEffect(player) {
         val l = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
@@ -192,11 +195,56 @@ private fun EditorContent(p: Project, vm: EditorViewModel, onBack: () -> Unit, o
         player.addListener(l)
         onDispose { player.removeListener(l); player.release() }
     }
+    DisposableEffect(audioSpecs) {
+        val ids = p.audio.map { it.id }
+        val created = ids.mapNotNull { id ->
+            val a = p.audio.firstOrNull { it.id == id } ?: return@mapNotNull null
+            val ap = ExoPlayer.Builder(context).build()
+            ap.setMediaItem(
+                MediaItem.Builder().setUri(a.uri)
+                    .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setEndPositionMs(a.durationMs).build())
+                    .build()
+            )
+            ap.volume = a.volume.coerceIn(0f, 2f)
+            ap.prepare()
+            audioPlayers[id] = ap
+            ap
+        }
+        onDispose {
+            // Release only the players this effect created, and only remove our own entries,
+            // so a re-composition with a newer map cannot have its players released underneath it.
+            created.forEach { it.release() }
+            ids.forEach { audioPlayers.remove(it) }
+        }
+    }
     fun seekTo(t: Long) {
         playhead = t.coerceIn(0, max(0, total))
-        val loc = TimelineOps.locate(p, playhead) ?: return
-        val c = p.clips[loc.first]
-        if (player.mediaItemCount > loc.first) player.seekTo(loc.first, TimelineOps.sourceMs(c, loc.second) - c.inMs)
+        val loc = TimelineOps.locate(p, playhead)
+        if (loc != null) {
+            val c = p.clips[loc.first]
+            if (player.mediaItemCount > loc.first) player.seekTo(loc.first, TimelineOps.sourceMs(c, loc.second) - c.inMs)
+        }
+        p.audio.forEach { a ->
+            audioPlayers[a.id]?.let { ap ->
+                ap.pause()
+                ap.seekTo((playhead - a.startMs).coerceIn(0L, a.durationMs.coerceAtLeast(0L)))
+            }
+        }
+    }
+    fun syncAudioOverlays() {
+        p.audio.forEach { a ->
+            val ap = audioPlayers[a.id] ?: return@forEach
+            ap.volume = a.volume.coerceIn(0f, 2f)
+            val end = a.startMs + a.durationMs
+            val active = playing && playhead >= a.startMs && playhead < end
+            val targetReady = active && ap.playbackState != Player.STATE_ENDED
+            if (targetReady != ap.playWhenReady) ap.playWhenReady = targetReady
+            if (active && ap.playbackState != Player.STATE_ENDED) {
+                val target = (playhead - a.startMs).coerceAtLeast(0L).coerceAtMost(a.durationMs.coerceAtLeast(0L))
+                // Seek only on significant drift; avoids repeated seekTo calls while buffering.
+                if (kotlin.math.abs(ap.currentPosition - target) > 400L) ap.seekTo(target)
+            }
+        }
     }
     val structure = p.clips.map { listOf(it.id, it.uri, it.inMs, it.outMs, it.isImage, it.durationMs) }
     LaunchedEffect(structure) {
@@ -219,16 +267,18 @@ private fun EditorContent(p: Project, vm: EditorViewModel, onBack: () -> Unit, o
         }
         player.setVideoEffects(fx)
     }
-    LaunchedEffect(playing, p.clips, p.voiceEffect) {
+    LaunchedEffect(playing, p.audio) { syncAudioOverlays() }
+    LaunchedEffect(playing, p.clips, p.voiceEffect, p.audio) {
         while (playing) {
             val i = player.currentMediaItemIndex
             val c = p.clips.getOrNull(i)
             if (c != null) {
                 val speed = if (c.isImage) 1f else c.speed
                 if (player.playbackParameters.speed != speed || player.playbackParameters.pitch != p.voiceEffect.pitch) player.playbackParameters = PlaybackParameters(speed, p.voiceEffect.pitch)
-                player.volume = if (c.muted) 0f else c.volume.coerceAtMost(1f)
+                player.volume = if (c.muted) 0f else c.volume.coerceIn(0f, 2f)
                 playhead = TimelineOps.starts(p).getOrElse(i) { 0L } + (player.currentPosition / speed).toLong()
             }
+            syncAudioOverlays()
             if (player.playbackState == Player.STATE_ENDED) { player.pause(); break }
             delay(100)
         }
@@ -244,6 +294,7 @@ private fun EditorContent(p: Project, vm: EditorViewModel, onBack: () -> Unit, o
         EditorMessage.VoiceFailed to stringResource(R.string.editor_msg_voice_failed),
         EditorMessage.SourceMissing to stringResource(R.string.editor_msg_source_missing),
         EditorMessage.NothingToHighlight to stringResource(R.string.editor_msg_nothing_highlight),
+        EditorMessage.SaveFailed to stringResource(R.string.editor_msg_save_failed),
     )
     val tSrtSaved = stringResource(R.string.editor_msg_srt_saved)
     val tSrtImported = stringResource(R.string.editor_msg_srt_imported)
@@ -251,7 +302,6 @@ private fun EditorContent(p: Project, vm: EditorViewModel, onBack: () -> Unit, o
     val tExportFailed = stringResource(R.string.editor_msg_export_failed)
     LaunchedEffect(message) {
         val m = message ?: return@LaunchedEffect
-        vm.consumeMessage()
         snackbar.showSnackbar(
             when (m) {
                 is EditorMessage.SrtSaved -> "$tSrtSaved ${m.file.name}"
@@ -261,6 +311,8 @@ private fun EditorContent(p: Project, vm: EditorViewModel, onBack: () -> Unit, o
                 else -> texts[m].orEmpty()
             }
         )
+        // Consume only after the snackbar finishes so clearing the key cannot cancel it.
+        if (vm.message.value == m) vm.consumeMessage()
     }
 
     CfScreen(
@@ -321,14 +373,24 @@ private fun Preview(p: Project, player: ExoPlayer, playhead: Long, showBefore: B
     val ratio = if (showBefore) {
         if (first != null && first.width > 0 && first.height > 0) first.width.toFloat() / first.height else 16f / 9f
     } else p.aspect.ratio ?: if (first != null && first.width > 0 && first.height > 0) first.width.toFloat() / first.height else 16f / 9f
+    val currentClip = TimelineOps.locate(p, playhead)?.let { p.clips.getOrNull(it.first) }
+        ?.takeIf { !showBefore }
+    val zoom = currentClip?.zoom ?: 1f
     Box(Modifier.fillMaxWidth().height(240.dp).background(Color.Black), Alignment.Center) {
         BoxWithConstraints(Modifier.fillMaxHeight().aspectRatio(ratio, matchHeightConstraintsFirst = true)) {
             AndroidView(
                 factory = { ctx -> PlayerView(ctx).apply { useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT; this.player = player; setShutterBackgroundColor(android.graphics.Color.BLACK) } },
                 update = { it.player = player },
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().graphicsLayer(scaleX = zoom, scaleY = zoom),
             )
             val h = maxHeight
+            if (!showBefore) {
+                val cover = FadeCurve.coverAt(p, playhead)
+                if (cover > 0f) {
+                    val dipColor = if (p.transition == TransitionStyle.DIP_WHITE) Color.White else Color.Black
+                    Box(Modifier.fillMaxSize().background(dipColor.copy(alpha = cover)))
+                }
+            }
             if (!showBefore) TimelineOps.overlaysAt(p, playhead).forEach { o ->
                 Text(
                     o.text,

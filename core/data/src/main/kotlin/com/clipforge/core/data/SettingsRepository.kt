@@ -28,14 +28,22 @@ class SettingsRepository(
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
     private var pendingWrite: Job? = null
 
+    /**
+     * Incremented whenever a scheduled debounce becomes stale (a newer update, a restore, or a reload).
+     * A persist that already started cannot be interrupted while doing blocking file IO, so it checks
+     * this generation after acquiring [mutex] and skips writing outdated state.
+     */
+    @Volatile private var writeGeneration = 0L
+
     val current: AppSettings get() = _settings.value
 
     fun update(transform: (AppSettings) -> AppSettings) {
         _settings.update(transform)
         pendingWrite?.cancel()
+        val generation = ++writeGeneration
         pendingWrite = scope.launch(io) {
             delay(150)
-            persist()
+            persistGeneration(generation)
         }
     }
 
@@ -43,12 +51,37 @@ class SettingsRepository(
         update { it.copy(recorder = transform(it.recorder)) }
 
     /** Re-reads the file (used after restoring a backup). Cancels stale pending writes first. */
-    fun reload() {
+    suspend fun reload() = mutex.withLock {
         pendingWrite?.cancel()
+        pendingWrite = null
+        writeGeneration++
         _settings.value = store.read(KEY) ?: AppSettings()
     }
 
+    /**
+     * Runs [block] (for example a backup restore) while no settings write can overlap it, then reloads
+     * settings from disk. In-flight blocking writes finish before [block] starts, so they can never
+     * overwrite freshly restored data.
+     */
+    suspend fun <T> withPersistencePaused(block: suspend () -> T): T = mutex.withLock {
+        pendingWrite?.cancel()
+        pendingWrite = null
+        writeGeneration++
+        val result = block()
+        _settings.value = store.read(KEY) ?: AppSettings()
+        result
+    }
+
     suspend fun persist() = mutex.withLock {
+        try {
+            store.write(KEY, _settings.value)
+        } catch (e: Exception) {
+            Log.e("SettingsRepository", "Could not save settings", e)
+        }
+    }
+
+    private suspend fun persistGeneration(generation: Long) = mutex.withLock {
+        if (generation != writeGeneration) return@withLock
         try {
             store.write(KEY, _settings.value)
         } catch (e: Exception) {

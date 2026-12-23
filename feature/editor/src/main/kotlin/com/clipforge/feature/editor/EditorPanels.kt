@@ -231,7 +231,8 @@ internal fun TextPanel(p: Project, playhead: Long, total: Long, vm: EditorViewMo
     FlowRow(Modifier.padding(horizontal = 12.dp)) {
         STICKERS.forEach { e ->
             Text(e, Modifier.size(52.dp).clickable {
-                val o = OverlayItem(kind = OverlayKind.STICKER, text = e, startMs = playhead, endMs = minOf(total, playhead + 3000).coerceAtLeast(playhead + 500))
+                val span = overlaySpan(total, playhead, 3000)
+                val o = OverlayItem(kind = OverlayKind.STICKER, text = e, startMs = span.first, endMs = span.second)
                 vm.edit { it.copy(overlays = it.overlays + o) }; selectedId = o.id
             }.padding(8.dp), style = MaterialTheme.typography.headlineSmall)
         }
@@ -240,7 +241,8 @@ internal fun TextPanel(p: Project, playhead: Long, total: Long, vm: EditorViewMo
     FlowRow(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         HindiCreatorPresets.phrases.forEach { phrase ->
             AssistChip(onClick = {
-                val o = OverlayItem(kind = OverlayKind.TEXT, text = phrase, startMs = playhead, endMs = minOf(total, playhead + 3500).coerceAtLeast(playhead + 500))
+                val span = overlaySpan(total, playhead, 3500)
+                val o = OverlayItem(kind = OverlayKind.TEXT, text = phrase, startMs = span.first, endMs = span.second)
                 vm.edit { it.copy(overlays = it.overlays + o) }
             }, label = { Text(phrase, Modifier.padding(vertical = 6.dp)) })
         }
@@ -257,9 +259,19 @@ internal fun TextPanel(p: Project, playhead: Long, total: Long, vm: EditorViewMo
     }
     if (sel != null) OverlayEditor(sel, total, vm)
     if (adding) TextInputDialog(stringResource(R.string.editor_add_text), "", stringResource(R.string.action_ok), { t ->
-        val o = OverlayItem(kind = OverlayKind.TEXT, text = t, startMs = playhead, endMs = minOf(total, playhead + 3000).coerceAtLeast(playhead + 500))
+        val span = overlaySpan(total, playhead, 3000)
+        val o = OverlayItem(kind = OverlayKind.TEXT, text = t, startMs = span.first, endMs = span.second)
         vm.edit { it.copy(overlays = it.overlays + o) }; selectedId = o.id; adding = false
     }, { adding = false })
+}
+
+/** Returns a non-empty overlay span clamped to the project duration. */
+internal fun overlaySpan(totalMs: Long, playheadMs: Long, durationMs: Long): Pair<Long, Long> {
+    val total = totalMs.coerceAtLeast(0L)
+    if (total <= 0L) return 0L to 0L
+    val start = playheadMs.coerceIn(0L, (total - 1L).coerceAtLeast(0L))
+    val end = (start + durationMs).coerceAtMost(total).coerceAtLeast(start + 1L)
+    return start to end
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -269,7 +281,11 @@ private fun OverlayEditor(o: OverlayItem, total: Long, vm: EditorViewModel) {
     SectionHeader(stringResource(R.string.editor_overlay_timing))
     RangeSlider(
         value = o.startMs.toFloat()..o.endMs.toFloat(),
-        onValueChange = { r -> change { it.copy(startMs = r.start.toLong(), endMs = r.endInclusive.toLong().coerceAtLeast(r.start.toLong() + 200)) } },
+        onValueChange = { r ->
+            val start = r.start.toLong().coerceIn(0L, max(0L, total - 1L))
+            val end = r.endInclusive.toLong().coerceIn(start + 1L, max(start + 1L, total))
+            change { it.copy(startMs = start, endMs = end) }
+        },
         valueRange = 0f..max(1f, total.toFloat()), modifier = Modifier.padding(horizontal = 16.dp),
     )
     SettingSlider(stringResource(R.string.editor_pos_x), "${(o.x * 100).toInt()}%", o.x, 0f..1f, { v -> change { it.copy(x = v) } })
@@ -336,7 +352,7 @@ internal fun CaptionPanel(p: Project, playhead: Long, vm: EditorViewModel) {
                         if (cs.reason == CaptionFailure.MODEL_UNAVAILABLE || cs.reason == CaptionFailure.NO_SERVICE) {
                             TextButton(onClick = {
                                 try {
-                                    val pkg = context.packageManager.queryIntentServices(Intent("android.service.speech.RecognitionService"), 0).firstOrNull()?.serviceInfo?.packageName
+                                    val pkg = context.packageManager.queryIntentServices(Intent("android.speech.RecognitionService"), 0).firstOrNull()?.serviceInfo?.packageName
                                     val target = if (pkg != null) Uri.parse("package:$pkg") else Uri.parse("package:${context.packageName}")
                                     context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                                 } catch (_: Exception) {}
@@ -369,8 +385,8 @@ internal fun CaptionPanel(p: Project, playhead: Long, vm: EditorViewModel) {
         }
     }
     if (adding) TextInputDialog(stringResource(R.string.editor_add_caption), "", stringResource(R.string.action_ok), { t ->
-        val end = minOf(p.totalDurationMs, playhead + 2500).coerceAtLeast(playhead + 500)
-        vm.edit { it.copy(overlays = it.overlays + OverlayItem(kind = OverlayKind.CAPTION, text = t, startMs = playhead, endMs = end)) }; adding = false
+        val span = overlaySpan(p.totalDurationMs, playhead, 2500)
+        vm.edit { it.copy(overlays = it.overlays + OverlayItem(kind = OverlayKind.CAPTION, text = t, startMs = span.first, endMs = span.second)) }; adding = false
     }, { adding = false })
     editing?.let { c ->
         TextInputDialog(stringResource(R.string.editor_edit_caption), c.text, stringResource(R.string.action_ok), { t ->
@@ -378,7 +394,7 @@ internal fun CaptionPanel(p: Project, playhead: Long, vm: EditorViewModel) {
         }, { editing = null })
     }
     if (scriptDialog) TextInputDialog(stringResource(R.string.editor_script_timing_title), "", stringResource(R.string.action_ok), { script ->
-        val generated = CaptionTiming.fromScript(script, playhead, p.totalDurationMs.coerceAtLeast(playhead + 5000))
+        val generated = CaptionTiming.fromScript(script, playhead, p.totalDurationMs)
         if (generated.isNotEmpty()) vm.edit { it.copy(overlays = it.overlays + generated) }
         scriptDialog = false
     }, { scriptDialog = false })
@@ -469,6 +485,30 @@ internal fun ExportPanel(p: Project, vm: EditorViewModel, hasMissing: Boolean) {
     var quality by remember { mutableStateOf(ExportQuality.BALANCED) }
     val scope = rememberCoroutineScope()
     var galleryNote by remember { mutableStateOf<Int?>(null) }
+    var pendingGalleryFile by remember { mutableStateOf<File?>(null) }
+    val galleryPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val f = pendingGalleryFile
+        pendingGalleryFile = null
+        if (granted && f != null) scope.launch {
+            galleryNote = when (GalleryExporter.copy(context, f)) {
+                is GalleryResult.Success -> R.string.editor_saved_gallery
+                GalleryResult.NeedsLegacyPermission -> R.string.editor_gallery_legacy
+                is GalleryResult.Failure -> R.string.editor_gallery_failed
+            }
+        } else if (!granted) galleryNote = R.string.editor_gallery_permission_denied
+    }
+    fun saveGallery(file: File) {
+        scope.launch {
+            when (GalleryExporter.copy(context, file)) {
+                is GalleryResult.Success -> galleryNote = R.string.editor_saved_gallery
+                GalleryResult.NeedsLegacyPermission -> {
+                    pendingGalleryFile = file
+                    galleryPermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                }
+                is GalleryResult.Failure -> galleryNote = R.string.editor_gallery_failed
+            }
+        }
+    }
     val (w, h) = ExportPlanning.frameSize(p, side)
 
     ChoiceChips(stringResource(R.string.editor_export_resolution), listOf(480, 720, 1080).map { it to "${it}p" }, side, { side = it })
@@ -498,15 +538,11 @@ internal fun ExportPanel(p: Project, vm: EditorViewModel, hasMissing: Boolean) {
                 Text(stringResource(R.string.editor_export_done), style = MaterialTheme.typography.titleMedium)
                 Text("${s.file.name} · ${formatBytes(s.file.length())}", style = MaterialTheme.typography.bodyMedium)
                 BigButton(stringResource(R.string.library_save_gallery), {
-                    scope.launch {
-                        galleryNote = when (val r = GalleryExporter.copy(context, s.file)) {
-                            is GalleryResult.Success -> R.string.editor_saved_gallery
-                            GalleryResult.NeedsLegacyPermission -> R.string.editor_gallery_legacy
-                            is GalleryResult.Failure -> R.string.editor_gallery_failed
-                        }
-                    }
+                    saveGallery(s.file)
                 }, Modifier.fillMaxWidth(), Icons.Rounded.IosShare)
-                BigButton(stringResource(R.string.library_share), { shareFile(context, s.file) }, Modifier.fillMaxWidth(), tonal = true)
+                BigButton(stringResource(R.string.library_share), {
+                    if (!shareFile(context, s.file)) galleryNote = R.string.library_share_failed
+                }, Modifier.fillMaxWidth(), tonal = true)
                 galleryNote?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium) }
                 TextButton(onClick = { vm.resetExport() }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.action_ok)) }
             }
@@ -518,10 +554,9 @@ internal fun ExportPanel(p: Project, vm: EditorViewModel, hasMissing: Boolean) {
     }
 }
 
-private fun shareFile(context: Context, file: File) {
-    try {
-        val uri = FileProvider.getUriForFile(context, AppGraph.fileProviderAuthority, file)
-        val send = Intent(Intent.ACTION_SEND).setType(GalleryExporter.mimeFor(file)).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    } catch (_: Exception) {}
-}
+private fun shareFile(context: Context, file: File): Boolean = try {
+    val uri = FileProvider.getUriForFile(context, AppGraph.fileProviderAuthority, file)
+    val send = Intent(Intent.ACTION_SEND).setType(GalleryExporter.mimeFor(file)).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    true
+} catch (_: Exception) { false }

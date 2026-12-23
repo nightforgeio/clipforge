@@ -36,8 +36,9 @@ class PauseTileService : TileService() {
 
     override fun onClick() {
         super.onClick()
-        if (RecorderBus.state.value.replayMode) return
-        val action = if (RecorderBus.state.value.phase == Phase.PAUSED) RecordingService.ACTION_RESUME else RecordingService.ACTION_PAUSE
+        val st = RecorderBus.state.value
+        if (st.replayMode || (st.phase != Phase.RECORDING && st.phase != Phase.PAUSED)) return
+        val action = if (st.phase == Phase.PAUSED) RecordingService.ACTION_RESUME else RecordingService.ACTION_PAUSE
         try { startService(Intent(this, RecordingService::class.java).setAction(action)) } catch (_: Exception) {}
     }
 }

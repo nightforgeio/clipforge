@@ -32,8 +32,7 @@ class RecorderViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _summary = MutableStateFlow<DeviceSummary?>(null)
     val summary: StateFlow<DeviceSummary?> = _summary.asStateFlow()
-    private val _recovery = MutableStateFlow<RecoveryReport?>(null)
-    val recovery: StateFlow<RecoveryReport?> = _recovery.asStateFlow()
+    val recovery: StateFlow<RecoveryReport?> = RecordingRecovery.report
 
     init {
         viewModelScope.launch(Dispatchers.Default) {
@@ -49,12 +48,8 @@ class RecorderViewModel(app: Application) : AndroidViewModel(app) {
                 )
             }
         }
-        viewModelScope.launch(Dispatchers.IO) {
-            val r = RecordingRecovery.scan(AppGraph.recordingsDir)
-            if (r.kept + r.removedDamaged > 0) _recovery.value = r
-        }
     }
 
     fun update(transform: (RecorderSettings) -> RecorderSettings) = AppGraph.settings.updateRecorder(transform)
-    fun dismissRecovery() { _recovery.value = null }
+    fun dismissRecovery() = RecordingRecovery.dismiss()
 }

@@ -49,6 +49,31 @@ class OverlayController(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val density = ctx.resources.displayMetrics.density
     private fun dp(v: Int) = (v * density).toInt()
+    private val displayManager = ctx.getSystemService(Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager
+    private val displayListener = object : android.hardware.display.DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) {}
+        override fun onDisplayRemoved(displayId: Int) {}
+        override fun onDisplayChanged(displayId: Int) { mainHandler.post { clampToDisplay() } }
+    }
+    private var displayRegistered = false
+
+    private fun registerDisplay() {
+        if (!displayRegistered) {
+            runCatching { displayManager.registerDisplayListener(displayListener, mainHandler) }
+            displayRegistered = true
+        }
+    }
+
+    private fun clampToDisplay() {
+        val dm = android.util.DisplayMetrics()
+        @Suppress("DEPRECATION")
+        wm.defaultDisplay.getRealMetrics(dm)
+        val p = bubbleParams ?: return
+        val b = bubble ?: return
+        p.x = p.x.coerceIn(0, (dm.widthPixels - dp(56)).coerceAtLeast(0))
+        p.y = p.y.coerceIn(0, (dm.heightPixels - dp(56)).coerceAtLeast(0))
+        runCatching { wm.updateViewLayout(b, p) }
+    }
 
     private var bubble: LinearLayout? = null
     private var bubbleParams: WindowManager.LayoutParams? = null
@@ -102,6 +127,7 @@ class OverlayController(
     fun showBubble(hasReplay: Boolean, canPause: Boolean) {
         if (bubble != null) return
         mainHandler.removeCallbacks(fadeRunnable)
+        registerDisplay()
 
         val dv = DrawView(ctx)
         val dp0 = params(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, NOT_TOUCH)
@@ -225,6 +251,11 @@ class OverlayController(
     fun release() {
         removeFacecam()
         hideBubble()
+        mainHandler.removeCallbacks(fadeRunnable)
+        if (displayRegistered) {
+            runCatching { displayManager.unregisterDisplayListener(displayListener) }
+            displayRegistered = false
+        }
         safeRemove(countdown); safeRemove(watermark)
         countdown = null; watermark = null
     }

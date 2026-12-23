@@ -24,7 +24,7 @@ sealed interface LibraryMessage {
     data class Saved(val where: String) : LibraryMessage
     data class Failed(val reason: String) : LibraryMessage
     data object Deleted : LibraryMessage
-    data object NeedsStoragePermission : LibraryMessage
+    data class NeedsStoragePermission(val item: LibraryItem) : LibraryMessage
 }
 
 data class LibraryStorage(val freeBytes: Long = 0L, val totalAppBytes: Long = 0L, val fileCount: Int = 0)
@@ -84,7 +84,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _message.value = when (val r = GalleryExporter.copy(getApplication(), item.file)) {
                 is GalleryResult.Success -> LibraryMessage.Saved(r.location)
-                GalleryResult.NeedsLegacyPermission -> LibraryMessage.NeedsStoragePermission
+                GalleryResult.NeedsLegacyPermission -> LibraryMessage.NeedsStoragePermission(item)
                 is GalleryResult.Failure -> LibraryMessage.Failed(r.message)
             }
         }

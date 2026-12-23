@@ -32,6 +32,31 @@ class LinearResampler(private val inRate: Int, private val outRate: Int = 16_000
         pos = p - keepFrom
         return out.copyOf(count)
     }
+
+    /**
+     * Emits the remaining interpolation tail at end of stream (holding the final sample at the
+     * boundary) and resets internal state so the resampler can be reused.
+     */
+    fun flush(): ShortArray {
+        if (inRate == outRate) {
+            carry = ShortArray(0); pos = 0.0
+            return ShortArray(0)
+        }
+        if (carry.isEmpty()) { pos = 0.0; return ShortArray(0) }
+        val cap = (carry.size * outRate.toDouble() / inRate).toInt() + 4
+        val out = ShortArray(cap)
+        var count = 0
+        var p = pos
+        while (p < carry.size && count < cap) {
+            val i = p.toInt().coerceAtMost(carry.size - 1)
+            val j = (i + 1).coerceAtMost(carry.size - 1)
+            val f = if (i == j) 0f else (p - i).toFloat()
+            out[count++] = (carry[i] * (1f - f) + carry[j] * f).roundToInt().coerceIn(-32768, 32767).toShort()
+            p += ratio
+        }
+        carry = ShortArray(0); pos = 0.0
+        return out.copyOf(count)
+    }
 }
 
 fun mixInterleavedToMono(input: ShortArray, count: Int, channels: Int): ShortArray {

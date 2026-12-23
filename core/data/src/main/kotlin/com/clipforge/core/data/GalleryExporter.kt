@@ -23,11 +23,20 @@ sealed interface GalleryResult {
 
 /** Copies a private file into the public gallery (Movies/ClipForge or Pictures/ClipForge). */
 object GalleryExporter {
+    /** True on API 26–28 when the legacy write permission still has to be requested for public folders. */
+    fun needsLegacyPermission(context: Context): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+
     fun mimeFor(file: File): String = when (file.extension.lowercase()) {
         "mp4" -> "video/mp4"
+        "mkv" -> "video/x-matroska"
+        "webm" -> "video/webm"
+        "3gp" -> "video/3gpp"
         "gif" -> "image/gif"
         "png" -> "image/png"
         "jpg", "jpeg" -> "image/jpeg"
+        "webp" -> "image/webp"
         "m4a" -> "audio/mp4"
         "mp3" -> "audio/mpeg"
         "wav" -> "audio/wav"

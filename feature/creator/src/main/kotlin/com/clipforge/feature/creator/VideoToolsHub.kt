@@ -1,5 +1,6 @@
 package com.clipforge.feature.creator
 
+import android.Manifest
 import android.app.Application
 import android.content.Context
 import android.content.Intent
@@ -52,6 +53,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -157,6 +159,8 @@ class VideoToolsViewModel(app: Application) : AndroidViewModel(app) {
     private var job: Job? = null
     private var captioner: OfflineCaptioner? = null
 
+    private fun str(id: Int, vararg args: Any): String = getApplication<Application>().getString(id, *args)
+
     fun start(tool: StudioTool, uriString: String, cfg: StudioConfig) {
         if (_state.value is StudioJob.Running || uriString.isBlank()) return
         cancelInternal()
@@ -187,7 +191,7 @@ class VideoToolsViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val uri = Uri.parse(uriString)
                 val clip = withContext(Dispatchers.IO) { EditorRepository.probeVideo(getApplication(), uri) }
-                    ?: throw IllegalArgumentException("Could not read this video")
+                    ?: throw IllegalArgumentException(str(R.string.st_err_read_video))
                 val base = sourceBaseName(getApplication(), uri)
                 val proj = Project(
                     name = base,
@@ -203,7 +207,7 @@ class VideoToolsViewModel(app: Application) : AndroidViewModel(app) {
                 val out = File(AppGraph.exportsDir, "${base}_${suffix}_${timestamp()}.mp4")
                 runner.start(proj, ExportOptions(cfg.shortSide, cfg.quality), out) { st -> mapExport(st) }
             } catch (e: Exception) {
-                _state.value = StudioJob.Failed(e.message ?: "Cannot open source video")
+                _state.value = StudioJob.Failed(e.message ?: str(R.string.st_err_read_video))
             }
         }
     }
@@ -218,7 +222,7 @@ class VideoToolsViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                _state.value = StudioJob.Failed(e.message ?: "GIF export failed")
+                _state.value = StudioJob.Failed(e.message ?: str(R.string.st_err_gif))
             }
         }
     }
@@ -236,7 +240,7 @@ class VideoToolsViewModel(app: Application) : AndroidViewModel(app) {
                 val f = withContext(Dispatchers.IO) { AudioExtractor.extract(getApplication(), Uri.parse(uriString)) }
                 _state.value = StudioJob.Done(f)
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Exception) { _state.value = StudioJob.Failed(e.message ?: "Audio extraction failed") }
+            catch (e: Exception) { _state.value = StudioJob.Failed(e.message ?: str(R.string.st_err_audio)) }
         }
     }
 
@@ -245,7 +249,7 @@ class VideoToolsViewModel(app: Application) : AndroidViewModel(app) {
             try {
                 val uri = Uri.parse(uriString)
                 val clip = withContext(Dispatchers.IO) { EditorRepository.probeVideo(getApplication(), uri) }
-                    ?: throw IllegalArgumentException("Could not read this video")
+                    ?: throw IllegalArgumentException(str(R.string.st_err_read_video))
                 val base = sourceBaseName(getApplication(), uri)
                 val baseProject = Project(name = base, clips = listOf(clip))
                 val cap = OfflineCaptioner(getApplication())
@@ -267,14 +271,21 @@ class VideoToolsViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             } catch (e: CaptionException) {
-                _state.value = StudioJob.Failed(getApplication<Application>().getString(captionFailureRes(e.reason)))
+                _state.value = StudioJob.Failed(str(captionFailureRes(e.reason)))
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Exception) { _state.value = StudioJob.Failed(e.message ?: "Caption export failed") }
+            catch (e: Exception) { _state.value = StudioJob.Failed(e.message ?: str(R.string.st_err_caption)) }
         }
     }
 
 
     fun cancel() {
+        cancelInternal()
+        _state.value = StudioJob.Idle
+        _srtFile.value = null
+    }
+
+    /** Drops any result/error from the previous tool when the user switches screens. */
+    fun onToolChanged() {
         cancelInternal()
         _state.value = StudioJob.Idle
         _srtFile.value = null
@@ -320,11 +331,11 @@ private suspend fun loadSourceMeta(context: Context, uriString: String): SourceM
     SourceMeta(name, clip.sourceDurationMs, clip.width, clip.height)
 }
 
-private fun parseStudioSeed(seed: String?): Pair<String, String> {
+internal fun parseStudioSeed(seed: String?): Pair<String, String> {
     if (seed.isNullOrBlank() || seed == "STUDIO") return "" to ""
     val parts = seed.split('|', limit = 2)
     val toolKey = parts[0]
-    val valid = StudioTool.entries.any { it.key == toolKey } && toolKey != "STORAGE"
+    val valid = StudioTool.entries.any { it.key == toolKey }
     return (if (valid) toolKey else "") to parts.getOrNull(1).orEmpty()
 }
 
@@ -376,8 +387,46 @@ internal fun VideoToolsHub(seed: String?, snackbar: SnackbarHostState, onOpenPro
     val pickBg = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) { EditorRepository.keepAccess(context, uri); bgImage = uri.toString() }
     }
+    var pendingGalleryFile by remember { mutableStateOf<File?>(null) }
+    val galleryPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val f = pendingGalleryFile
+        pendingGalleryFile = null
+        if (granted && f != null) scope.launch {
+            val msg = when (val r = GalleryExporter.copy(context, f)) {
+                is GalleryResult.Success -> context.getString(R.string.library_saved) + " " + r.location
+                GalleryResult.NeedsLegacyPermission -> context.getString(R.string.library_storage_permission_needed)
+                is GalleryResult.Failure -> r.message
+            }
+            snackbar.showSnackbar(msg)
+        } else if (!granted) scope.launch { snackbar.showSnackbar(context.getString(R.string.st_gallery_permission_denied)) }
+    }
+    fun saveGallery(file: File) {
+        scope.launch {
+            when (val r = GalleryExporter.copy(context, file)) {
+                is GalleryResult.Success -> snackbar.showSnackbar(context.getString(R.string.library_saved) + " " + r.location)
+                GalleryResult.NeedsLegacyPermission -> {
+                    pendingGalleryFile = file
+                    galleryPermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                }
+                is GalleryResult.Failure -> snackbar.showSnackbar(r.message)
+            }
+        }
+    }
 
-    BackHandler(enabled = activeKey.isNotEmpty()) { activeKey = "" }
+    // Keep tool-specific choices valid when switching between tools (e.g. Reverse only offers 12/15/24 fps and 480/720p).
+    LaunchedEffect(activeKey) {
+        when (activeKey) {
+            StudioTool.GIF.key -> if (fps !in listOf(8, 10, 15)) fps = 10
+            StudioTool.REVERSE.key -> {
+                if (fps !in listOf(12, 15, 24)) fps = 15
+                if (shortSide !in listOf(480, 720)) shortSide = 480
+            }
+            StudioTool.COMPRESS.key, StudioTool.NOISE.key, StudioTool.CAPTIONS.key ->
+                if (shortSide !in listOf(480, 720, 1080)) shortSide = 720
+        }
+    }
+
+    BackHandler(enabled = activeKey.isNotEmpty()) { vm.onToolChanged(); activeKey = "" }
 
     val activeTool = StudioTool.entries.firstOrNull { it.key == activeKey }
     if (activeTool == null) {
@@ -396,7 +445,7 @@ internal fun VideoToolsHub(seed: String?, snackbar: SnackbarHostState, onOpenPro
             val tools = StudioTool.entries
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), maxItemsInEachRow = 2) {
                 tools.forEach { t ->
-                    CfCard(Modifier.weight(1f).defaultMinSize(minHeight = 126.dp), onClick = { activeKey = t.key }) {
+                    CfCard(Modifier.weight(1f).defaultMinSize(minHeight = 126.dp), onClick = { vm.onToolChanged(); activeKey = t.key }) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Icon(t.icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(28.dp))
                             Text(stringResource(t.title), style = MaterialTheme.typography.titleSmall, maxLines = 2)
@@ -412,7 +461,7 @@ internal fun VideoToolsHub(seed: String?, snackbar: SnackbarHostState, onOpenPro
 
     if (activeTool == StudioTool.STORAGE) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            SubHeader(stringResource(activeTool.title), { activeKey = "" })
+            SubHeader(stringResource(activeTool.title), { vm.onToolChanged(); activeKey = "" })
             StorageManagerPanel(Modifier.padding(16.dp))
         }
         return
@@ -424,7 +473,7 @@ internal fun VideoToolsHub(seed: String?, snackbar: SnackbarHostState, onOpenPro
     fun runTool() {
         val cfg = StudioConfig(
             shortSide = shortSide, quality = quality,
-            fps = if (activeTool == StudioTool.REVERSE) fps else if (activeTool == StudioTool.GIF) fps else fps,
+            fps = fps,
             gifWidth = gifWidth,
             censor = run {
                 val w = censorWidth.coerceIn(0.05f, 1f)
@@ -441,7 +490,7 @@ internal fun VideoToolsHub(seed: String?, snackbar: SnackbarHostState, onOpenPro
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 28.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SubHeader(stringResource(activeTool.title), { activeKey = "" })
+        SubHeader(stringResource(activeTool.title), { vm.onToolChanged(); activeKey = "" })
 
         CfCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -533,16 +582,8 @@ internal fun VideoToolsHub(seed: String?, snackbar: SnackbarHostState, onOpenPro
                 }
                 is StudioJob.Done -> StudioResultCard(
                     file = s.file, srt = srtFile,
-                    onGallery = {
-                        scope.launch {
-                            val msg = when (val r = GalleryExporter.copy(context, s.file)) {
-                                is GalleryResult.Success -> context.getString(R.string.library_saved) + " " + r.location
-                                GalleryResult.NeedsLegacyPermission -> context.getString(R.string.library_storage_permission_needed)
-                                is GalleryResult.Failure -> r.message
-                            }
-                            snackbar.showSnackbar(msg)
-                        }
-                    },
+                    onGallery = { saveGallery(s.file) },
+                    onShareError = { scope.launch { snackbar.showSnackbar(context.getString(R.string.library_share_failed)) } },
                     onOpenEditor = if (s.file.extension.equals("mp4", true)) ({ scope.launch {
                         val id = createProjectFromFile(context, s.file)
                         if (id != null) onOpenProject(id) else snackbar.showSnackbar(context.getString(R.string.editor_import_failed))
@@ -555,7 +596,7 @@ internal fun VideoToolsHub(seed: String?, snackbar: SnackbarHostState, onOpenPro
     }
 
     if (confirmClearSource) {
-        ConfirmDialog(stringResource(R.string.library_clear_search), nullSafeClearText(), stringResource(R.string.action_ok), { videoUri = ""; confirmClearSource = false }, { confirmClearSource = false })
+        ConfirmDialog(stringResource(R.string.st_remove_source_title), nullSafeClearText(), stringResource(R.string.action_ok), { videoUri = ""; confirmClearSource = false }, { confirmClearSource = false })
     }
 }
 
@@ -563,28 +604,29 @@ internal fun VideoToolsHub(seed: String?, snackbar: SnackbarHostState, onOpenPro
 private fun nullSafeClearText(): String = stringResource(R.string.st_remove_source_msg)
 
 @Composable
-private fun StudioResultCard(file: File, srt: File?, onGallery: () -> Unit, onOpenEditor: (() -> Unit)?, onReset: () -> Unit) {
+private fun StudioResultCard(file: File, srt: File?, onGallery: () -> Unit, onShareError: () -> Unit, onOpenEditor: (() -> Unit)?, onReset: () -> Unit) {
     val context = LocalContext.current
     CfCard(Modifier.fillMaxWidth().padding(16.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(stringResource(R.string.editor_export_done), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.tertiary)
             Text("${file.name} · ${formatBytes(file.length())}", style = MaterialTheme.typography.bodyMedium)
             BigButton(stringResource(R.string.library_save_gallery), onGallery, Modifier.fillMaxWidth())
-            BigButton(stringResource(R.string.library_share), { shareStudioFile(context, file) }, Modifier.fillMaxWidth(), Icons.Rounded.Share, tonal = true)
+            BigButton(stringResource(R.string.library_share), { if (!shareStudioFile(context, file)) onShareError() }, Modifier.fillMaxWidth(), Icons.Rounded.Share, tonal = true)
             if (onOpenEditor != null) BigButton(stringResource(R.string.library_edit), onOpenEditor, Modifier.fillMaxWidth(), Icons.Rounded.Movie, tonal = true)
             if (srt != null) {
-                Text("SRT: ${srt.name}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                TextButton(onClick = { shareStudioFile(context, srt) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.st_share_srt)) }
+                Text(stringResource(R.string.st_srt_file, srt.name), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                TextButton(onClick = { if (!shareStudioFile(context, srt)) onShareError() }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.st_share_srt)) }
             }
             TextButton(onClick = onReset, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.action_ok)) }
         }
     }
 }
 
-private fun shareStudioFile(context: Context, file: File) {
-    try {
+private fun shareStudioFile(context: Context, file: File): Boolean {
+    return try {
         val uri = FileProvider.getUriForFile(context, AppGraph.fileProviderAuthority, file)
         val send = Intent(Intent.ACTION_SEND).setType(GalleryExporter.mimeFor(file)).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    } catch (_: Exception) {}
+        true
+    } catch (_: Exception) { false }
 }

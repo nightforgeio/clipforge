@@ -38,18 +38,39 @@ import java.util.concurrent.TimeUnit
 
 /** Transparent consent trampoline used by the button, Home shortcut, tile and home-screen widget. */
 class ScreenshotRequestActivity : ComponentActivity() {
+    private var pendingCapture: Pair<Int, Intent>? = null
+
+    private val legacyPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        // Whether granted or not, the service captures and falls back to app storage with an honest message.
+        pendingCapture?.let { (code, data) -> startCapture(code, data) }
+        pendingCapture = null
+        finish()
+    }
+
     private val consent = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == Activity.RESULT_OK && result.data != null) {
-            val i = Intent(this, ScreenshotService::class.java)
-                .putExtra(RecordingService.EXTRA_RESULT_CODE, result.resultCode)
-                .putExtra(RecordingService.EXTRA_DATA, result.data)
-            try {
-                ContextCompat.startForegroundService(this, i)
-            } catch (_: Exception) {
-                Toast.makeText(this, R.string.rec_screenshot_failed, Toast.LENGTH_LONG).show()
+            val data = result.data!!
+            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P &&
+                ContextCompat.checkSelfPermission(this, android.Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+            ) {
+                pendingCapture = result.resultCode to data
+                legacyPermission.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            } else {
+                startCapture(result.resultCode, data)
+                finish()
             }
+        } else finish()
+    }
+
+    private fun startCapture(resultCode: Int, data: Intent) {
+        val i = Intent(this, ScreenshotService::class.java)
+            .putExtra(RecordingService.EXTRA_RESULT_CODE, resultCode)
+            .putExtra(RecordingService.EXTRA_DATA, data)
+        try {
+            ContextCompat.startForegroundService(this, i)
+        } catch (_: Exception) {
+            Toast.makeText(this, R.string.rec_screenshot_failed, Toast.LENGTH_LONG).show()
         }
-        finish()
     }
 
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
@@ -103,9 +124,9 @@ class ScreenshotService : Service() {
         var thread: HandlerThread? = null
         var savedFile: File? = null
         try {
-            if (resultCode != Activity.RESULT_OK || data == null) return
+            if (resultCode != Activity.RESULT_OK || data == null) throw IllegalStateException("Screen capture consent missing")
             val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            val proj = mpm.getMediaProjection(resultCode, data) ?: return
+            val proj = mpm.getMediaProjection(resultCode, data) ?: throw IllegalStateException("Projection unavailable")
             projection = proj
             proj.registerCallback(object : MediaProjection.Callback() {}, Handler(Looper.getMainLooper()))
             val dm = (getSystemService(Context.DISPLAY_SERVICE) as DisplayManager).getDisplay(0)
@@ -126,7 +147,7 @@ class ScreenshotService : Service() {
                 Thread.sleep(80)
                 image = ir.acquireLatestImage()
             }
-            val frame = image ?: return
+            val frame = image ?: throw IllegalStateException("No frame captured")
             var bmp: Bitmap? = null
             try {
                 val plane = frame.planes[0]
@@ -141,16 +162,19 @@ class ScreenshotService : Service() {
             } finally {
                 frame.close()
             }
-            val fileName = "Screenshot_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".png"
+            val fileName = "Screenshot_" + SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date()) + ".png"
             val out = File(AppGraph.designsDir, fileName)
             out.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
             bmp.recycle()
             savedFile = out
             val gallery = runBlocking { GalleryExporter.copy(this@ScreenshotService, out) }
+            val inGallery = gallery is GalleryResult.Success
+            val title = if (inGallery) getString(R.string.rec_screenshot_saved)
+            else getString(R.string.rec_screenshot_saved_private)
             Handler(Looper.getMainLooper()).post {
-                Toast.makeText(this, getString(R.string.rec_screenshot_saved) + " " + out.name, Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "$title ${out.name}", Toast.LENGTH_LONG).show()
             }
-            RecorderNotifications.result(this, getString(R.string.rec_screenshot_saved), if (gallery is GalleryResult.Success) gallery.location else out.name)
+            RecorderNotifications.result(this, title, if (gallery is GalleryResult.Success) gallery.location else out.name)
         } catch (e: Exception) {
             Log.w("ScreenshotService", "capture failed", e)
             savedFile?.delete()

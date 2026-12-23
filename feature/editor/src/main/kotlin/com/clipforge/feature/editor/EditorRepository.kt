@@ -12,10 +12,21 @@ import java.io.File
 object EditorRepository {
     private val store by lazy { AppGraph.store("projects", Project.serializer()) }
 
-    fun list(): List<Project> = store.readAll().sortedByDescending { it.updatedAt }
-    fun load(id: String): Project? = store.read(id)
-    fun save(p: Project) = store.write(p.id, p.copy(updatedAt = System.currentTimeMillis()))
-    fun delete(id: String) = store.delete(id)
+    fun list(): List<Project> = AppGraph.withDataReadLock { store.readAll().sortedByDescending { it.updatedAt } }
+    fun load(id: String): Project? = AppGraph.withDataReadLock { store.read(id) }
+
+    /**
+     * Saves only while the repository is still at [expectedRevision]; returns false if a backup restore
+     * happened since the caller loaded its copy, so stale in-memory projects cannot overwrite restored data.
+     */
+    fun save(p: Project, expectedRevision: Long = AppGraph.dataRevision.value): Boolean =
+        AppGraph.withDataWrite(expectedRevision) {
+            store.write(p.id, p.copy(updatedAt = System.currentTimeMillis()))
+            true
+        } ?: false
+
+    fun delete(id: String, expectedRevision: Long = AppGraph.dataRevision.value): Boolean =
+        AppGraph.withDataWrite(expectedRevision) { store.delete(id) } ?: false
 
     /** Reads duration and size of a video; null when the file is not a readable video. */
     fun probeVideo(context: Context, uri: Uri): Clip? {
@@ -60,16 +71,24 @@ object EditorRepository {
         if (uri.scheme != "file") return emptyList()
         val f = File(uri.path.orEmpty() + ".markers.json")
         if (!f.isFile) return emptyList()
-        return Regex("""\d+""").findAll(f.readText().substringAfter('[').substringBefore(']')).map { it.value.toLong() }.toList()
+        return runCatching {
+            Regex("""\d+""").findAll(f.readText().substringAfter('[').substringBefore(']')).map { it.value.toLong() }.toList()
+        }.getOrDefault(emptyList())
     }
 
-    suspend fun createFromUris(context: Context, uris: List<Uri>, name: String): Project? = withContext(Dispatchers.IO) {
+    suspend fun createFromUris(
+        context: Context,
+        uris: List<Uri>,
+        name: String,
+        expectedRevision: Long = AppGraph.dataRevision.value,
+    ): Project? = withContext(Dispatchers.IO) {
         val clips = uris.mapNotNull { u -> keepAccess(context, u); probeVideo(context, u) }
         if (clips.isEmpty()) return@withContext null
         var offset = 0L
         val markers = clips.flatMap { c ->
             markersFor(c.uri).filter { it < c.sourceDurationMs }.map { it + offset }.also { offset += c.durationMs }
         }
-        Project(name = name, clips = clips, markersMs = markers).also { save(it) }
+        val project = Project(name = name, clips = clips, markersMs = markers)
+        if (save(project, expectedRevision)) project else null
     }
 }

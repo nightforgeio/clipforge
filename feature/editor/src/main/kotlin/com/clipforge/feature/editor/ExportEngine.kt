@@ -95,6 +95,13 @@ object FilterEffects {
 object OverlayPainter {
     fun draw(items: List<OverlayItem>, w: Int, h: Int): Bitmap {
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        drawInto(items, w, h, bmp)
+        return bmp
+    }
+
+    /** Draws into an existing bitmap after clearing it, so repeated overlay changes do not allocate new bitmaps. */
+    fun drawInto(items: List<OverlayItem>, w: Int, h: Int, bmp: Bitmap) {
+        bmp.eraseColor(0)
         val canvas = Canvas(bmp)
         for (o in items) {
             val px = (o.size * h).coerceAtLeast(12f)
@@ -115,7 +122,6 @@ object OverlayPainter {
             layout.draw(canvas)
             canvas.restore()
         }
-        return bmp
     }
 
     private fun widest(text: String, paint: TextPaint) = text.split("\n").maxOf { Layout.getDesiredWidth(it, paint) }
@@ -129,9 +135,12 @@ private class TimelineTextOverlay(private val items: List<OverlayItem>, private 
         val t = presentationTimeUs / 1000
         val active = items.filter { t >= it.startMs && t < it.endMs }
         val k = active.joinToString(",") { it.id }
-        val cached = bmp
-        if (cached == null || k != key) { bmp = OverlayPainter.draw(active, w, h); key = k }
-        return bmp!!
+        val cached = bmp ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { bmp = it }
+        if (k != key) {
+            OverlayPainter.drawInto(active, w, h, cached)
+            key = k
+        }
+        return cached
     }
 }
 
@@ -227,7 +236,7 @@ object CompositionBuilder {
                 audio += pair.first; video += pair.second
             }
             if (voice != VoiceEffect.NONE) audio += SonicAudioProcessor().apply { setPitch(voice.pitch) }
-            val g = if (c.muted) 0f else c.volume
+            val g = if (c.muted) 0f else c.volume.coerceIn(0f, 2f)
             if (g != 1f) audio += TimelineGainProcessor { g }
         }
         if (c.zoom != 1f) video += ScaleAndRotateTransformation.Builder().setScale(c.zoom, c.zoom).build()
@@ -241,7 +250,7 @@ object CompositionBuilder {
         if (len < 100) return null
         val mi = MediaItem.Builder().setUri(a.uri)
             .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setEndPositionMs(len).build()).build()
-        val gain = a.volume
+        val gain = a.volume.coerceIn(0f, 2f)
         val item = EditedMediaItem.Builder(mi).setRemoveVideo(true)
             .setEffects(Effects(listOf(TimelineGainProcessor { gain }), emptyList())).build()
         val b = EditedMediaItemSequence.Builder()
@@ -276,11 +285,13 @@ class ExportRunner(private val context: Context) {
                 .addListener(object : Transformer.Listener {
                     override fun onCompleted(composition: Composition, exportResult: ExportResult) {
                         if (gen != generation) return
-                        polling = false; transformer = null; activeOut = null; onState(ExportState.Done(out))
+                        polling = false; transformer = null; if (activeOut == out) activeOut = null; onState(ExportState.Done(out))
                     }
                     override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
-                        if (gen != generation) { out.delete(); return }
-                        polling = false; transformer = null; activeOut = null; out.delete()
+                        // A cancelled/stale transformer must never delete a path that a newer export may own.
+                        if (gen != generation) return
+                        polling = false; transformer = null; if (activeOut == out) activeOut = null
+                        out.delete()
                         onState(ExportState.Failed(exportException.message ?: "export failed (${exportException.errorCodeName})"))
                     }
                 })
@@ -301,16 +312,23 @@ class ExportRunner(private val context: Context) {
                 }
             })
         } catch (e: Exception) {
-            polling = false; transformer = null
-            onState(ExportState.Failed(e.message ?: e.javaClass.simpleName))
+            if (gen == generation) {
+                polling = false; transformer = null
+                if (activeOut == out) activeOut = null
+                runCatching { out.delete() }
+                onState(ExportState.Failed(e.message ?: e.javaClass.simpleName))
+            }
         }
     }
 
     fun cancel() {
         polling = false
         generation++
-        transformer?.cancel()
+        val t = transformer
         transformer = null
-        activeOut?.let { f -> runCatching { f.delete() }; activeOut = null }
+        t?.cancel()
+        val own = activeOut
+        activeOut = null
+        own?.let { f -> runCatching { f.delete() } }
     }
 }

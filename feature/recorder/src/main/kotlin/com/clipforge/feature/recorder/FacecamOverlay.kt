@@ -41,8 +41,15 @@ class FacecamOverlay(
 ) {
     private val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val displayManager = ctx.getSystemService(Context.DISPLAY_SERVICE) as android.hardware.display.DisplayManager
     private val density = ctx.resources.displayMetrics.density
     private fun dp(v: Int) = (v * density).toInt()
+    private val displayListener = object : android.hardware.display.DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) {}
+        override fun onDisplayRemoved(displayId: Int) {}
+        override fun onDisplayChanged(displayId: Int) { mainHandler.post { configureTransform() } }
+    }
+    private var displayRegistered = false
     private val fraction = listOf(0.22f, 0.30f, 0.38f)[sizeLevel.coerceIn(0, 2)]
     private val viewSize = (ctx.resources.displayMetrics.widthPixels * fraction).toInt().coerceAtLeast(dp(96))
 
@@ -115,6 +122,10 @@ class FacecamOverlay(
         }
         return try {
             wm.addView(root, params)
+            if (!displayRegistered) {
+                runCatching { displayManager.registerDisplayListener(displayListener, mainHandler) }
+                displayRegistered = true
+            }
             if (textureView.isAvailable) textureView.surfaceTexture?.let { openForSurface(it) }
             true
         } catch (_: Exception) {
@@ -201,7 +212,18 @@ class FacecamOverlay(
     private fun configureTransform() {
         if (released || textureView.width <= 0 || textureView.height <= 0) return
         val viewW = textureView.width.toFloat(); val viewH = textureView.height.toFloat()
-        val degrees = if (currentFront) (sensorOrientation + 0 - 90 + 360) % 360 else (sensorOrientation - 90 + 360) % 360
+        val displayDegrees = when (wm.defaultDisplay.rotation) {
+            Surface.ROTATION_90 -> 90
+            Surface.ROTATION_180 -> 180
+            Surface.ROTATION_270 -> 270
+            else -> 0
+        }
+        // Back camera counters the display rotation; front camera adds it, then the preview is mirrored.
+        val degrees = if (currentFront) {
+            ((sensorOrientation + displayDegrees) % 360 + 360) % 360
+        } else {
+            ((sensorOrientation - displayDegrees) % 360 + 360) % 360
+        }
         val crop = min(previewWidth, previewHeight).toFloat()
         val src = RectF((previewWidth - crop) / 2f, (previewHeight - crop) / 2f, (previewWidth + crop) / 2f, (previewHeight + crop) / 2f)
         val dst = RectF(0f, 0f, viewW, viewH)
@@ -232,6 +254,10 @@ class FacecamOverlay(
     fun release() {
         if (released) return
         released = true
+        if (displayRegistered) {
+            runCatching { displayManager.unregisterDisplayListener(displayListener) }
+            displayRegistered = false
+        }
         closeCamera()
         try { wm.removeView(root) } catch (_: Exception) {}
         thread?.quitSafely(); thread = null; camHandler = null

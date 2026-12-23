@@ -28,6 +28,8 @@ class VoiceDenoiseProcessor : BaseAudioProcessor() {
         val out = replaceOutputBuffer(bytes).order(ByteOrder.LITTLE_ENDIAN)
         for (s in pcm) out.putShort(s)
         out.flip()
+        // Consume the caller's buffer; leaving its position untouched would replay the same PCM forever.
+        inputBuffer.position(inputBuffer.limit())
     }
 
     override fun onFlush() { dsp?.reset() }

@@ -116,7 +116,7 @@ fun HomeScreen(
                     Spacer(Modifier.width(16.dp))
                     Column(Modifier.weight(1f)) {
                         Text(stringResource(R.string.home_hero_title), style = MaterialTheme.typography.headlineSmall)
-                        Text("ClipForge 0.2", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+                        Text("${stringResource(R.string.app_name)} ${com.clipforge.app.BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
                     }
                 }
                 Text(stringResource(R.string.home_hero_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)

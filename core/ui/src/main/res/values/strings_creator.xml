@@ -7,6 +7,9 @@
     <string name="cal_empty_title">Nothing planned yet</string>
     <string name="cal_inexact_note">Android may deliver the reminder a few minutes late.</string>
     <string name="cal_lead_0">On time</string>
+    <string name="cal_lead_15">15 min</string>
+    <string name="cal_lead_60">1 h</string>
+    <string name="cal_lead_1440">1 d</string>
     <string name="cal_notif_denied">Notifications are off, so reminders will not show.</string>
     <string name="cal_notif_rationale">Allow notifications to get upload reminders.</string>
     <string name="cal_remind">Remind me</string>
@@ -73,6 +76,8 @@
     <string name="design_emoji">Emoji</string>
     <string name="design_export">Export</string>
     <string name="design_export_failed">Could not export the image</string>
+    <string name="design_saved_library">Saved in Library as</string>
+    <string name="design_load_failed">This design could not be loaded. Go back and try again.</string>
     <string name="design_exported">Saved to gallery</string>
     <string name="design_front">Bring to front</string>
     <string name="design_height">Height</string>

@@ -43,7 +43,9 @@ fun StorageManagerPanel(modifier: Modifier = Modifier) {
 
     val data by produceState<StorageBreakdown?>(null, refresh) {
         value = withContext(Dispatchers.IO) {
-            val referenced = EditorRepository.list().flatMap { p -> p.clips.map { it.uri } + p.audio.map { it.uri } }
+            val referenced = EditorRepository.list().flatMap { p ->
+            p.clips.map { it.uri } + p.audio.map { it.uri } + listOfNotNull(p.greenScreen.backgroundImageUri)
+        }
             val clean = StorageCleaner.cleanableFiles(AppGraph.draftsMediaDir, AppGraph.exportsDir, referenced)
             StorageBreakdown(
                 recordingsBytes = StorageCleaner.dirBytes(AppGraph.recordingsDir),

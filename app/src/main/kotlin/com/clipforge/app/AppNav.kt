@@ -37,7 +37,7 @@ object Routes {
 fun AppNav() {
     val nav = rememberNavController()
     val settings by AppGraph.settings.settings.collectAsStateWithLifecycle()
-    val start = remember { if (settings.onboardingDone) Routes.MAIN else Routes.ONBOARDING }
+    val start = if (settings.onboardingDone) Routes.MAIN else Routes.ONBOARDING
     val dur = 280
     NavHost(
         navController = nav,
@@ -51,7 +51,10 @@ fun AppNav() {
             OnboardingScreen(
                 onFinish = {
                     AppGraph.settings.update { it.copy(onboardingDone = true) }
-                    nav.navigate(Routes.MAIN) { popUpTo(Routes.ONBOARDING) { inclusive = true } }
+                    nav.navigate(Routes.MAIN) {
+                        popUpTo(nav.graph.id) { inclusive = true }
+                        launchSingleTop = true
+                    }
                 },
                 onPermissions = { nav.navigate(Routes.PERMISSIONS) },
             )

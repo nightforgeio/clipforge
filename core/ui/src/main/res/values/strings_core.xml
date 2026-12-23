@@ -24,10 +24,14 @@
     <string name="library_save_gallery">Save to gallery</string>
     <string name="library_delete_title">Delete this file?</string>
     <string name="library_delete_message">“%1$s” will be permanently deleted from this phone.</string>
+    <string name="library_no_app_open">No app can open this file.</string>
+    <string name="library_not_shareable">This file cannot be shared.</string>
+    <string name="library_share_failed">Sharing failed.</string>
     <string name="library_saved">Saved to</string>
     <string name="library_deleted">File deleted</string>
     <string name="library_failed">Something went wrong:</string>
     <string name="library_storage_permission_needed">Storage permission is needed on this Android version to save to the gallery.</string>
+    <string name="library_storage_permission_denied">Storage permission was denied, so the file could not be saved to the gallery.</string>
 
     <string name="onb_skip">Skip</string>
     <string name="onb_next">Next</string>

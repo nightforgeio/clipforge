@@ -121,7 +121,7 @@ fun RecorderScreen(snackbar: SnackbarHostState, vm: RecorderViewModel = viewMode
     var profilePackage by remember { mutableStateOf("") }
     var deletingProfile by remember { mutableStateOf<GameProfile?>(null) }
     var touchRefresh by remember { mutableStateOf(0) }
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { touchRefresh++ }
+    var awaitingOverlay by remember { mutableStateOf(false) }
 
     fun has(p: String) = ContextCompat.checkSelfPermission(context, p) == PackageManager.PERMISSION_GRANTED
     fun nextStep(): AskStep? = when {
@@ -138,6 +138,15 @@ fun RecorderScreen(snackbar: SnackbarHostState, vm: RecorderViewModel = viewMode
         if (step != null) { ask = step; return }
         skipped = emptySet()
         context.startActivity(RecordRequestActivity.intent(context, replayOnly, s.captureMode).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        touchRefresh++
+        if (awaitingOverlay) {
+            awaitingOverlay = false
+            if (Settings.canDrawOverlays(context)) skipped = skipped - AskStep.OVERLAY
+            proceed(pendingReplayOnly)
+        }
     }
 
     val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -283,11 +292,11 @@ fun RecorderScreen(snackbar: SnackbarHostState, vm: RecorderViewModel = viewMode
         SectionHeader(stringResource(R.string.rec_section_audio))
         SettingsGroup {
             SettingSwitch(stringResource(R.string.rec_mic), stringResource(R.string.rec_mic_desc), s.micEnabled, { v -> vm.update { it.copy(micEnabled = v) } }, enabled = idle)
-            if (s.micEnabled) VolumeSlider(stringResource(R.string.rec_mic_volume), s.micVolumePct) { v -> vm.update { it.copy(micVolumePct = v) } }
+            if (s.micEnabled) VolumeSlider(stringResource(R.string.rec_mic_volume), s.micVolumePct, enabled = idle) { v -> vm.update { it.copy(micVolumePct = v) } }
             val internalOk = Build.VERSION.SDK_INT >= 29
             SettingSwitch(stringResource(R.string.rec_internal), stringResource(if (internalOk) R.string.rec_internal_desc else R.string.rec_internal_unsupported),
                 s.internalAudioEnabled && internalOk, { v -> vm.update { it.copy(internalAudioEnabled = v) } }, enabled = idle && internalOk)
-            if (s.internalAudioEnabled && internalOk) VolumeSlider(stringResource(R.string.rec_internal_volume), s.internalVolumePct) { v -> vm.update { it.copy(internalVolumePct = v) } }
+            if (s.internalAudioEnabled && internalOk) VolumeSlider(stringResource(R.string.rec_internal_volume), s.internalVolumePct, enabled = idle) { v -> vm.update { it.copy(internalVolumePct = v) } }
             SettingSwitch(stringResource(R.string.rec_noise_reduction), stringResource(R.string.rec_noise_reduction_desc), s.noiseReduction, { v -> vm.update { it.copy(noiseReduction = v) } }, enabled = idle)
         }
 
@@ -392,6 +401,7 @@ fun RecorderScreen(snackbar: SnackbarHostState, vm: RecorderViewModel = viewMode
                         AskStep.NOTIFICATIONS -> if (Build.VERSION.SDK_INT >= 33) notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         AskStep.OVERLAY -> {
                             ask = null
+                            awaitingOverlay = true
                             context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")))
                         }
                     }
@@ -439,8 +449,8 @@ private fun WarningCard(text: String) {
 }
 
 @Composable
-private fun VolumeSlider(title: String, pct: Int, onChange: (Int) -> Unit) =
-    SettingSlider(title, "$pct%", pct.toFloat(), 0f..200f, { onChange((it / 5).toInt() * 5) }, steps = 39)
+private fun VolumeSlider(title: String, pct: Int, enabled: Boolean = true, onChange: (Int) -> Unit) =
+    SettingSlider(title, "$pct%", pct.toFloat(), 0f..200f, { onChange((it / 5).toInt() * 5) }, steps = 39, enabled = enabled)
 
 @Composable
 private fun StatusHero(state: RecorderUiState, s: RecorderSettings, onStart: () -> Unit, onStartReplay: () -> Unit) {
@@ -518,7 +528,7 @@ private fun sendAction(context: Context, action: String) {
 @Composable
 private fun TouchesGuideCard(context: Context, refreshKey: Int, clipboard: androidx.compose.ui.platform.ClipboardManager, snackbar: SnackbarHostState, scope: kotlinx.coroutines.CoroutineScope) {
     val copiedText = stringResource(R.string.rec_touches_copied)
-    val showTapsOn = remember(refreshKey) { runCatching { Settings.Global.getInt(context.contentResolver, "show_touches", 0) == 1 }.getOrDefault(false) }
+    val showTapsOn = remember(refreshKey) { runCatching { Settings.System.getInt(context.contentResolver, "show_touches", 0) == 1 }.getOrDefault(false) }
     CfCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

@@ -98,7 +98,6 @@ fun SettingsScreen(
     val feedbackFailed = stringResource(R.string.feedback_failed)
     LaunchedEffect(message) {
         val m = message ?: return@LaunchedEffect
-        vm.consumeMessage()
         snackbar.showSnackbar(
             when (m) {
                 is SettingsMessage.BackupDone -> "$doneBackup (${m.files})"
@@ -106,10 +105,11 @@ fun SettingsScreen(
                 is SettingsMessage.Error -> "$errorText ${m.detail}"
             }
         )
+        if (vm.message.value == m) vm.consumeMessage()
     }
 
     val version = remember {
-        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "0.2.0"
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: com.clipforge.app.BuildConfig.VERSION_NAME
     }
 
     CfScreen(stringResource(R.string.settings_title), onBack, snackbar) { padding ->

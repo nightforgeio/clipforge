@@ -102,25 +102,33 @@ fun LibraryScreen(
 
     val storagePermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val item = pendingSave
-        if (granted && item != null) vm.saveToGallery(item)
         pendingSave = null
+        if (granted && item != null) vm.saveToGallery(item)
+        else if (!granted && item != null) vm.fail(context.getString(R.string.library_storage_permission_denied))
     }
 
     val msgSaved = stringResource(R.string.library_saved)
     val msgDeleted = stringResource(R.string.library_deleted)
     val msgFailed = stringResource(R.string.library_failed)
     val msgPerm = stringResource(R.string.library_storage_permission_needed)
+    val msgPermDenied = stringResource(R.string.library_storage_permission_denied)
     LaunchedEffect(message) {
         val m = message ?: return@LaunchedEffect
+        if (m is LibraryMessage.NeedsStoragePermission) {
+            vm.consumeMessage()
+            pendingSave = m.item
+            storagePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            return@LaunchedEffect
+        }
         val text = when (m) {
             is LibraryMessage.Saved -> "$msgSaved ${m.where}"
             LibraryMessage.Deleted -> msgDeleted
             is LibraryMessage.Failed -> "$msgFailed ${m.reason}"
-            LibraryMessage.NeedsStoragePermission -> msgPerm
+            is LibraryMessage.NeedsStoragePermission -> msgPerm
         }
-        vm.consumeMessage()
         snackbar.showSnackbar(text)
-        if (m == LibraryMessage.NeedsStoragePermission) storagePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        // Consume after showing so the effect key change does not cancel the snackbar.
+        if (vm.message.value == m) vm.consumeMessage()
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -187,7 +195,7 @@ fun LibraryScreen(
                             onOpen = { open(context, item.file) { vm.fail(it) } },
                             onPlayInApp = if (onPlayInApp != null && item.isVideo) ({ onPlayInApp(item.file) }) else null,
                             onShare = { share(context, item.file) { vm.fail(it) } },
-                            onSave = { pendingSave = item; vm.saveToGallery(item) },
+                            onSave = { vm.saveToGallery(item) },
                             onEdit = if (onEdit != null && item.isVideo) ({ onEdit(item.file) }) else null,
                             onHighlights = if (onHighlights != null && item.isVideo && File(item.file.path + ".markers.json").isFile) ({ onHighlights(item.file) }) else null,
                             onTool = if (onVideoTool != null && item.isVideo) ({ tool: String -> onVideoTool(tool, item.file) }) else null,
@@ -277,9 +285,9 @@ private fun open(context: Context, file: File, onError: (String) -> Unit) {
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         context.startActivity(i)
     } catch (e: ActivityNotFoundException) {
-        onError("no app can open this file")
+        onError(context.getString(R.string.library_no_app_open))
     } catch (e: IllegalArgumentException) {
-        onError("file is not shareable")
+        onError(context.getString(R.string.library_not_shareable))
     }
 }
 
@@ -290,6 +298,6 @@ private fun share(context: Context, file: File, onError: (String) -> Unit) {
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         context.startActivity(Intent.createChooser(send, null))
     } catch (e: Exception) {
-        onError(e.message ?: "share failed")
+        onError(e.message ?: context.getString(R.string.library_share_failed))
     }
 }

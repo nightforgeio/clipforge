@@ -13,4 +13,11 @@
     <string name="st_choose_video">वीडियो चुनें</string>
     <string name="st_change_video">वीडियो बदलें</string>
     <string name="st_run_button">एक्सपोर्ट शुरू करें</string>
+    <string name="st_remove_source_title">स्रोत वीडियो हटाएँ?</string>
+    <string name="st_gallery_permission_denied">स्टोरेज अनुमति अस्वीकार हुई, इसलिए फ़ाइल गैलरी में सहेजी नहीं गई।</string>
+    <string name="st_srt_file">SRT: %1$s</string>
+    <string name="st_err_read_video">यह वीडियो खोला नहीं जा सका। इसे फिर चुनें और जाँचें कि यह अभी उपलब्ध है।</string>
+    <string name="st_err_gif">GIF एक्सपोर्ट विफल रहा।</string>
+    <string name="st_err_audio">ऑडियो निकालना विफल रहा।</string>
+    <string name="st_err_caption">कैप्शन एक्सपोर्ट विफल रहा।</string>
 </resources>

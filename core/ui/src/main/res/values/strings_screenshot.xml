@@ -4,6 +4,7 @@
     <string name="rec_quick_screenshot">Screenshot</string>
     <string name="screenshot_working">Taking screenshot…</string>
     <string name="rec_screenshot_saved">Screenshot saved:</string>
+    <string name="rec_screenshot_saved_private">Screenshot saved in app storage:</string>
     <string name="rec_screenshot_failed">Could not capture the screenshot.</string>
     <string name="rec_screenshot_busy">Screenshot is available when recording is not running (use the editor for frame grabs from a recording).</string>
     <string name="rec_warn_audio_stopped">Audio capture stopped unexpectedly; video is still being recorded. Stop and check microphone or game-audio settings.</string>

@@ -78,8 +78,8 @@ class AudioCapture(private val projection: MediaProjection, private val plan: Au
     }
 
     private fun attachEffects(sessionId: Int) {
-        if (sessionId <= 0) return
-        if (plan.noiseSuppression && NoiseSuppressor.isAvailable()) {
+        if (sessionId <= 0 || !plan.noiseSuppression) return
+        if (NoiseSuppressor.isAvailable()) {
             noiseSuppressor = try { NoiseSuppressor.create(sessionId)?.also { it.enabled = true } } catch (_: Exception) { null }
         }
         if (AcousticEchoCanceler.isAvailable()) {
@@ -121,25 +121,19 @@ class AudioCapture(private val projection: MediaProjection, private val plan: Au
         var totalSamples = 0L
         var failed = false
         try {
-            micRec?.startRecording()
-            sysRec?.startRecording()
+            micRec?.let { r ->
+                r.startRecording()
+                if (r.recordingState != AudioRecord.RECORDSTATE_RECORDING) throw IllegalStateException("Microphone did not start recording")
+            }
+            sysRec?.let { r ->
+                r.startRecording()
+                if (r.recordingState != AudioRecord.RECORDSTATE_RECORDING) throw IllegalStateException("Internal audio did not start recording")
+            }
             var startUs = System.nanoTime() / 1000
             var nextTickNs = System.nanoTime()
             while (running) {
-                micRec?.let { r ->
-                    while (true) {
-                        val n = r.read(raw, 0, raw.size, AudioRecord.READ_NON_BLOCKING)
-                        if (n <= 0) break
-                        micRing.append(raw, n)
-                    }
-                }
-                sysRec?.let { r ->
-                    while (true) {
-                        val n = r.read(raw, 0, raw.size, AudioRecord.READ_NON_BLOCKING)
-                        if (n <= 0) break
-                        sysRing.append(raw, n)
-                    }
-                }
+                micRec?.let { r -> readAvailable(r, raw, micRing) }
+                sysRec?.let { r -> readAvailable(r, raw, sysRing) }
                 val nowNs = System.nanoTime()
                 if (nowNs < nextTickNs) {
                     val sleepMs = ((nextTickNs - nowNs) / 1_000_000L).coerceIn(1, 15)
@@ -181,13 +175,23 @@ class AudioCapture(private val projection: MediaProjection, private val plan: Au
         }
     }
 
+    private fun readAvailable(r: AudioRecord, raw: ShortArray, ring: PcmSourceBuffer) {
+        while (true) {
+            val n = r.read(raw, 0, raw.size, AudioRecord.READ_NON_BLOCKING)
+            if (n > 0) { ring.append(raw, n); continue }
+            if (n == 0) return
+            throw java.io.IOException("AudioRecord.read failed with error $n")
+        }
+    }
+
     private fun feed(enc: MediaCodec, pcm: ShortArray, n: Int, ptsUs: Long) {
         val idx = enc.dequeueInputBuffer(20_000)
         if (idx < 0) return
         val buf = enc.getInputBuffer(idx) ?: return
         buf.clear()
-        buf.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(pcm, 0, minOf(n, buf.remaining() / 2))
-        enc.queueInputBuffer(idx, 0, n * 2, ptsUs, 0)
+        val accepted = minOf(n.coerceAtLeast(0), buf.remaining() / 2)
+        buf.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(pcm, 0, accepted)
+        enc.queueInputBuffer(idx, 0, accepted * 2, ptsUs, 0)
     }
 
     private fun drain(enc: MediaCodec, info: MediaCodec.BufferInfo, stopOnEos: Boolean): Boolean {

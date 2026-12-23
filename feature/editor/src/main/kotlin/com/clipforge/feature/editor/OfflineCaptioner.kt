@@ -16,6 +16,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import androidx.annotation.RequiresApi
 import com.clipforge.core.data.AppGraph
+import com.clipforge.core.data.AudioExtractor
 import com.clipforge.core.data.LinearResampler
 import com.clipforge.core.data.mixInterleavedToMono
 import kotlinx.coroutines.CancellationException
@@ -86,13 +87,19 @@ object CaptionTiming {
         val weights = segments.map { it.length.coerceAtLeast(6) }
         val totalWeight = weights.sum()
         val totalDuration = safeEnd - safeStart
+        val minGap = minOf(150L, totalDuration / (segments.size.coerceAtLeast(1) * 2L)).coerceAtLeast(0L)
         val out = ArrayList<OverlayItem>(segments.size)
         var cursor = safeStart
         var weightBefore = 0
         for (i in segments.indices) {
             weightBefore += weights[i]
             val nextBoundary = if (i == segments.lastIndex) safeEnd
-                else (safeStart + totalDuration * weightBefore / totalWeight).coerceIn(cursor + 150L, safeEnd - (segments.size - i - 1) * 150L)
+            else {
+                val desired = safeStart + totalDuration * weightBefore / totalWeight
+                val remaining = segments.size - i - 1
+                val maxAllowed = (safeEnd - remaining * minGap).coerceAtLeast(cursor)
+                desired.coerceIn(cursor, maxAllowed).coerceAtLeast(cursor)
+            }
             out += OverlayItem(kind = OverlayKind.CAPTION, text = segments[i], startMs = cursor, endMs = nextBoundary)
             cursor = nextBoundary
         }
@@ -101,8 +108,8 @@ object CaptionTiming {
 
     fun fromScript(script: String, startMs: Long, endMs: Long): List<OverlayItem> {
         val lines = script.replace("\r\n", "\n").lines().map { it.trim() }.filter { it.isNotBlank() }
-        if (lines.isEmpty()) return emptyList()
-        val span = (endMs - startMs).coerceAtLeast(lines.size * 800L)
+        if (lines.isEmpty() || endMs <= startMs) return emptyList()
+        val span = endMs - startMs
         return lines.mapIndexed { i, line ->
             val a = startMs + span * i / lines.size
             val b = startMs + span * (i + 1) / lines.size
@@ -118,8 +125,8 @@ object CaptionTiming {
  */
 class OfflineCaptioner(private val context: Context) {
     @Volatile private var cancelled = false
-    private var activeRecognizer: SpeechRecognizer? = null
-    private var activeReadSide: ParcelFileDescriptor? = null
+    @Volatile private var activeRecognizer: SpeechRecognizer? = null
+    @Volatile private var activeReadSide: ParcelFileDescriptor? = null
 
     fun cancel() {
         cancelled = true
@@ -151,11 +158,18 @@ class OfflineCaptioner(private val context: Context) {
                 coroutineContext.ensureActive()
                 val clip = project.clips[i]
                 if (clip.isImage) continue
-                val file = File(AppGraph.draftsMediaDir, "cap_${project.id}_${i}.pcm")
-                decodeClipToMono16k(Uri.parse(clip.uri), clip.inMs, clip.outMs, file)
+                val file = try {
+                    AppGraph.draftsMediaDir.mkdirs()
+                    File.createTempFile("cap_${project.id}_${i}_", ".pcm", AppGraph.draftsMediaDir)
+                } catch (_: Exception) { continue }
                 pcmFiles.add(file)
-                val totalSamples = file.length() / 2
-                val sourceRateSamples = 16_000L
+                try {
+                    decodeClipToMono16k(Uri.parse(clip.uri), clip.inMs, clip.outMs, file)
+                } catch (e: CaptionException) {
+                    if (e.reason == CaptionFailure.NO_AUDIO) { file.delete(); continue }
+                    throw e
+                }
+                if (!file.isFile || file.length() < 320) { file.delete(); continue }
                 val bytesPerMs = 32L // 16000 * 2 / 1000
                 var offset = 0L
                 val chunkBytes = 16_000L * 2L * 8L // 8 seconds
@@ -229,8 +243,16 @@ class OfflineCaptioner(private val context: Context) {
             val info = MediaCodec.BufferInfo()
             var inputDone = false
             var outputDone = false
+            val startUs = inMs * 1000L
             val endUs = outMs * 1000L
             BufferedOutputStream(FileOutputStream(outFile)).use { bos ->
+                fun emit(samples: ShortArray) {
+                    if (samples.isEmpty()) return
+                    val bytes = ByteArray(samples.size * 2)
+                    val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+                    for (s in samples) bb.putShort(s)
+                    bos.write(bytes)
+                }
                 while (!outputDone) {
                     coroutineContext.ensureActive()
                     if (!inputDone) {
@@ -258,35 +280,36 @@ class OfflineCaptioner(private val context: Context) {
                             resampler = LinearResampler(sampleRate, 16_000)
                         }
                         idx >= 0 -> {
-                            if (info.size > 0 && info.presentationTimeUs <= endUs + 50_000L && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
+                            val ptsUs = info.presentationTimeUs
+                            if (info.size > 0 && ptsUs <= endUs + 50_000L && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && ptsUs < endUs) {
                                 val buf = c.getOutputBuffer(idx)
                                 if (buf != null) {
-                                    val view = buf.duplicate().order(ByteOrder.LITTLE_ENDIAN)
-                                    view.position(info.offset); view.limit(info.offset + info.size)
-                                    val mono: ShortArray
-                                    if (encoding == AudioFormat.ENCODING_PCM_FLOAT) {
-                                        val floats = ArrayList<Float>(info.size / 4)
-                                        while (view.remaining() >= 4) floats.add(view.float)
-                                        val raw = ShortArray(floats.size) { (floats[it].coerceIn(-1f, 1f) * 32767f).toInt().toShort() }
-                                        mono = mixInterleavedToMono(raw, raw.size, channels)
-                                    } else {
-                                        val raw = ShortArray(info.size / 2)
-                                        for (k in raw.indices) { if (view.remaining() >= 2) raw[k] = view.short }
-                                        mono = mixInterleavedToMono(raw, raw.size, channels)
+                                    val rawBytes = ByteArray(info.size)
+                                    buf.duplicate().apply { position(info.offset); limit(info.offset + info.size) }.get(rawBytes)
+                                    val pcm16 = runCatching { AudioExtractor.toPcm16(rawBytes, encoding) }.getOrNull()
+                                    if (pcm16 != null && pcm16.size >= 2) {
+                                        val interleaved = ShortArray(pcm16.size / 2)
+                                        ByteBuffer.wrap(pcm16).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(interleaved)
+                                        val mono = mixInterleavedToMono(interleaved, interleaved.size, channels)
+                                        // Seek-to-sync decodes from the preceding keyframe: trim everything before the clip in-point.
+                                        val usPerFrame = 1_000_000.0 / sampleRate.coerceAtLeast(1)
+                                        val fromFrame = if (ptsUs < startUs) ((startUs - ptsUs) / usPerFrame).toLong().coerceIn(0L, mono.size.toLong()).toInt() else 0
+                                        val toFrame = if (ptsUs + (mono.size * usPerFrame).toLong() <= endUs) mono.size
+                                            else ((endUs - ptsUs) / usPerFrame).toLong().coerceIn(0L, mono.size.toLong()).toInt()
+                                        if (toFrame > fromFrame) {
+                                            val trimmed = if (fromFrame == 0 && toFrame == mono.size) mono else mono.copyOfRange(fromFrame, toFrame)
+                                            emit(resampler.feed(trimmed, trimmed.size))
+                                        }
                                     }
-                                    val rs = resampler.feed(mono, mono.size)
-                                    val bytes = ByteArray(rs.size * 2)
-                                    val bb = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
-                                    for (s in rs) bb.putShort(s)
-                                    bos.write(bytes)
                                 }
                             }
                             c.releaseOutputBuffer(idx, false)
                             if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
-                            if (info.presentationTimeUs > endUs + 200_000L) { outputDone = true }
+                            if (ptsUs > endUs + 200_000L) outputDone = true
                         }
                     }
                 }
+                emit(resampler.flush())
             }
             if (outFile.length() < 320) throw CaptionException(CaptionFailure.NO_AUDIO)
         } catch (e: CaptionException) { throw e }

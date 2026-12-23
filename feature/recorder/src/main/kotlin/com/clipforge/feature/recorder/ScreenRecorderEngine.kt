@@ -52,22 +52,27 @@ class ScreenRecorderEngine(
 
     /** Creates the encoder (with fallbacks) and audio pipeline. Must run before [addSink]/[start]. */
     fun prepare(): AudioPrep {
-        val cbThread = HandlerThread("cf-proj-cb").also { it.start() }
-        callbackThread = cbThread
-        val callback = object : MediaProjection.Callback() {
-            override fun onStop() { if (!stopped) listener.onProjectionStopped() }
+        try {
+            val cbThread = HandlerThread("cf-proj-cb").also { it.start() }
+            callbackThread = cbThread
+            val callback = object : MediaProjection.Callback() {
+                override fun onStop() { if (!stopped) listener.onProjectionStopped() }
+            }
+            projectionCallback = callback
+            projection.registerCallback(callback, Handler(cbThread.looper))
+            configureVideo()
+            var prep = AudioPrep(false, false)
+            if (audioPlan.mic || audioPlan.internal) {
+                val a = AudioCapture(projection, audioPlan) { sinks }
+                a.onFailure = { Log.w(TAG, "audio stopped: $it"); listener.onAudioFailure() }
+                prep = a.prepare()
+                if (prep.any) audio = a else a.stop()
+            }
+            return prep
+        } catch (e: Exception) {
+            stop()
+            throw e
         }
-        projectionCallback = callback
-        projection.registerCallback(callback, Handler(cbThread.looper))
-        configureVideo()
-        var prep = AudioPrep(false, false)
-        if (audioPlan.mic || audioPlan.internal) {
-            val a = AudioCapture(projection, audioPlan) { sinks }
-            a.onFailure = { Log.w(TAG, "audio stopped: $it"); listener.onAudioFailure() }
-            prep = a.prepare()
-            if (prep.any) audio = a else a.stop()
-        }
-        return prep
     }
 
     private fun configureVideo() {
@@ -105,19 +110,26 @@ class ScreenRecorderEngine(
     }
 
     fun start() {
-        val c = checkNotNull(codec)
-        val surface = checkNotNull(inputSurface)
-        clock.start()
-        c.start()
-        running = true
-        val ht = HandlerThread("cf-display").also { it.start() }
-        thread = ht
-        display = projection.createVirtualDisplay(
-            "ClipForge", actualPlan.width, actualPlan.height, actualPlan.densityDpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, Handler(ht.looper),
-        )
-        drainThread = Thread({ drainVideo(c) }, "cf-video").also { it.start() }
-        audio?.start()
+        try {
+            val c = checkNotNull(codec)
+            val surface = checkNotNull(inputSurface)
+            clock.start()
+            c.start()
+            running = true
+            val ht = HandlerThread("cf-display").also { it.start() }
+            thread = ht
+            val vd = projection.createVirtualDisplay(
+                "ClipForge", actualPlan.width, actualPlan.height, actualPlan.densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, Handler(ht.looper),
+            )
+            if (vd == null) throw IllegalStateException("Could not create virtual display")
+            display = vd
+            drainThread = Thread({ drainVideo(c) }, "cf-video").also { it.start() }
+            audio?.start()
+        } catch (e: Exception) {
+            stop()
+            throw e
+        }
     }
 
     fun pause() = clock.pause()
@@ -144,19 +156,35 @@ class ScreenRecorderEngine(
         if (stopped) return
         stopped = true
         runCatching { display?.release() }
+        display = null
         projectionCallback?.let { cb -> runCatching { projection.unregisterCallback(cb) } }
         projectionCallback = null
         callbackThread?.quitSafely(); callbackThread = null
         runCatching { codec?.signalEndOfInputStream() }
-        drainThread?.join(5_000)
+        // Give the drain thread a chance to flush the EOS; if it does not, stop it before releasing codec.
+        val drain = drainThread
+        if (drain != null && drain !== Thread.currentThread()) {
+            runCatching { drain.join(3_000) }
+            if (drain.isAlive) {
+                running = false
+                drain.interrupt()
+                runCatching { drain.join(2_000) }
+            }
+        }
         running = false
+        drainThread = null
         audio?.stop()
-        runCatching { codec?.stop() }
-        runCatching { codec?.release() }
-        runCatching { inputSurface?.release() }
+        if (drain?.isAlive != true) {
+            runCatching { codec?.stop() }
+            runCatching { codec?.release() }
+            runCatching { inputSurface?.release() }
+        } else {
+            // Releasing a codec while its drain thread is blocked in dequeue can crash the process.
+            Log.w(TAG, "Video drain thread did not stop in time; skipping unsafe codec release")
+        }
         runCatching { projection.stop() }
-        thread?.quitSafely()
-        codec = null; inputSurface = null; display = null
+        thread?.quitSafely(); thread = null
+        codec = null; inputSurface = null
     }
 
     private fun drainVideo(c: MediaCodec) {

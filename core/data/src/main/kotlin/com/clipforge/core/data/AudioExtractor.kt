@@ -53,14 +53,15 @@ object AudioExtractor {
             val base = displayName(context, uri).substringBeforeLast('.').replace(Regex("[^A-Za-z0-9._-]+"), "_").ifBlank { "audio" }
             if (mime == MediaFormat.MIMETYPE_AUDIO_AAC) {
                 val out = uniqueFile(outputDir, base, ".m4a")
-                try {
+                val copied = try {
                     copyAac(ex, format, out)
                     if (out.length() <= 1000) throw java.io.IOException("Extracted audio was empty")
-                    return out
+                    true
                 } catch (e: Exception) {
                     out.delete()
-                    ex.seekTo(0, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+                    false
                 }
+                if (copied) return out
             }
             val wav = uniqueFile(outputDir, base, ".wav")
             try {
@@ -79,97 +80,97 @@ object AudioExtractor {
         val maxInput = format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 262_144).coerceIn(65_536, 4 * 1024 * 1024)
         val buffer = ByteBuffer.allocate(maxInput)
         val mux = MediaMuxer(out.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-        var started = false
         try {
             val track = mux.addTrack(format)
-            mux.start(); started = true
-            val info = android.media.MediaCodec.BufferInfo()
-            var lastPts = -1L
-            while (true) {
-                buffer.clear()
-                val size = ex.readSampleData(buffer, 0)
-                if (size < 0) break
-                val pts = ex.sampleTime
-                if (pts < 0) break
-                val safePts = if (pts <= lastPts) lastPts + 1 else pts
-                lastPts = safePts
-                info.set(0, size, safePts, ex.sampleFlags and android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME)
-                mux.writeSampleData(track, buffer, info)
-                ex.advance()
+            mux.start()
+            try {
+                val info = android.media.MediaCodec.BufferInfo()
+                var lastPts = -1L
+                while (true) {
+                    buffer.clear()
+                    val size = ex.readSampleData(buffer, 0)
+                    if (size < 0) break
+                    val pts = ex.sampleTime
+                    if (pts < 0) break
+                    val safePts = if (pts <= lastPts) lastPts + 1 else pts
+                    lastPts = safePts
+                    info.set(0, size, safePts, ex.sampleFlags and android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME)
+                    mux.writeSampleData(track, buffer, info)
+                    ex.advance()
+                }
+            } finally {
+                runCatching { mux.stop() }
             }
         } finally {
-            if (started) runCatching { mux.stop() }
             mux.release()
         }
     }
 
     private fun decodeToWav(context: Context, uri: Uri, out: File) {
         val ex = MediaExtractor()
-        ex.setDataSource(context, uri, null)
-        var track = -1
-        var format: MediaFormat? = null
-        for (i in 0 until ex.trackCount) {
-            val f = ex.getTrackFormat(i)
-            if (f.getString(MediaFormat.KEY_MIME).orEmpty().startsWith("audio/")) { track = i; format = f; break }
-        }
-        if (track < 0 || format == null) { ex.release(); throw IllegalArgumentException("No audio track") }
-        ex.selectTrack(track)
-        val mime = format.getString(MediaFormat.KEY_MIME)!!
-        val codec = MediaCodec.createDecoderByType(mime)
-        codec.configure(format, null, null, 0)
-        codec.start()
-        val info = android.media.MediaCodec.BufferInfo()
-        var outRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-        var outChannels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-        var encoding = format.getInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
-        var dataBytes = 0L
-        var inputDone = false
-        var outputDone = false
+        var codec: MediaCodec? = null
         try {
+            ex.setDataSource(context, uri, null)
+            var track = -1
+            var format: MediaFormat? = null
+            for (i in 0 until ex.trackCount) {
+                val f = ex.getTrackFormat(i)
+                if (f.getString(MediaFormat.KEY_MIME).orEmpty().startsWith("audio/")) { track = i; format = f; break }
+            }
+            if (track < 0 || format == null) throw IllegalArgumentException("No audio track")
+            ex.selectTrack(track)
+            val mime = format.getString(MediaFormat.KEY_MIME)!!
+            val dec = MediaCodec.createDecoderByType(mime)
+            codec = dec
+            dec.configure(format, null, null, 0)
+            dec.start()
+            val info = android.media.MediaCodec.BufferInfo()
+            var outRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+            var outChannels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+            var encoding = format.getInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
+            var dataBytes = 0L
+            var inputDone = false
+            var outputDone = false
             RandomAccessFile(out, "rw").use { raf ->
                 raf.setLength(0); raf.write(ByteArray(44))
                 while (!outputDone) {
                     if (!inputDone) {
-                        val idx = codec.dequeueInputBuffer(10_000)
+                        val idx = dec.dequeueInputBuffer(10_000)
                         if (idx >= 0) {
-                            val buf = codec.getInputBuffer(idx) ?: ByteBuffer.allocate(0)
+                            val buf = dec.getInputBuffer(idx) ?: ByteBuffer.allocate(0)
                             buf.clear()
                             val size = ex.readSampleData(buf, 0)
                             if (size < 0) {
-                                codec.queueInputBuffer(idx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                                dec.queueInputBuffer(idx, 0, 0, 0L, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                                 inputDone = true
                             } else {
-                                codec.queueInputBuffer(idx, 0, size, ex.sampleTime.coerceAtLeast(0), ex.sampleFlags and MediaCodec.BUFFER_FLAG_KEY_FRAME)
+                                dec.queueInputBuffer(idx, 0, size, ex.sampleTime.coerceAtLeast(0), ex.sampleFlags and MediaCodec.BUFFER_FLAG_KEY_FRAME)
                                 ex.advance()
                             }
                         }
                     }
-                    val idx = codec.dequeueOutputBuffer(info, 10_000)
+                    val idx = dec.dequeueOutputBuffer(info, 10_000)
                     when {
                         idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                            val of = codec.outputFormat
+                            val of = dec.outputFormat
                             outRate = of.getInteger(MediaFormat.KEY_SAMPLE_RATE)
                             outChannels = of.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
                             encoding = of.getInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
                         }
                         idx >= 0 -> {
                             if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
-                                val buf = codec.getOutputBuffer(idx)
+                                val buf = dec.getOutputBuffer(idx)
                                 if (buf != null) {
                                     buf.position(info.offset); buf.limit(info.offset + info.size)
                                     val pcm = ByteArray(info.size)
                                     buf.get(pcm)
-                                    if (encoding == AudioFormat.ENCODING_PCM_FLOAT) {
-                                        val fb = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN)
-                                        val sb = ByteBuffer.allocate((info.size / 4) * 2).order(ByteOrder.LITTLE_ENDIAN)
-                                        while (fb.remaining() >= 4) sb.putShort((fb.float.coerceIn(-1f, 1f) * 32767f).roundToInt().toShort())
-                                        raf.write(sb.array()); dataBytes += sb.position()
-                                    } else {
-                                        raf.write(pcm); dataBytes += pcm.size
+                                    val pcm16 = toPcm16(pcm, encoding)
+                                    if (pcm16.isNotEmpty()) {
+                                        raf.write(pcm16); dataBytes += pcm16.size
                                     }
                                 }
                             }
-                            codec.releaseOutputBuffer(idx, false)
+                            dec.releaseOutputBuffer(idx, false)
                             if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
                         }
                     }
@@ -178,8 +179,50 @@ object AudioExtractor {
                 raf.write(WavHeader.build(dataBytes.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), outRate, outChannels))
             }
         } finally {
-            runCatching { codec.stop() }; runCatching { codec.release() }; ex.release()
+            codec?.let { dec ->
+                runCatching { dec.stop() }
+                runCatching { dec.release() }
+            }
+            ex.release()
         }
+    }
+
+    /** Converts decoded PCM of the encoder's native encoding to little-endian 16-bit samples. */
+    fun toPcm16(pcm: ByteArray, encoding: Int): ByteArray = when (encoding) {
+        AudioFormat.ENCODING_PCM_8BIT -> {
+            val out = ByteArray(pcm.size * 2)
+            var j = 0
+            for (b in pcm) {
+                val v = ((b.toInt() and 0xFF) - 128) shl 8
+                out[j++] = (v and 0xFF).toByte()
+                out[j++] = ((v shr 8) and 0xFF).toByte()
+            }
+            out
+        }
+        AudioFormat.ENCODING_PCM_16BIT -> if (pcm.size and 1 == 0) pcm else pcm.copyOf(pcm.size and 1.inv())
+        AudioFormat.ENCODING_PCM_FLOAT -> {
+            val fb = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN)
+            val sb = ByteBuffer.allocate((pcm.size / 4) * 2).order(ByteOrder.LITTLE_ENDIAN)
+            while (fb.remaining() >= 4) sb.putShort((fb.float.coerceIn(-1f, 1f) * 32767f).roundToInt().toShort())
+            sb.array()
+        }
+        AudioFormat.ENCODING_PCM_24BIT_PACKED -> {
+            val frames = pcm.size / 3
+            val sb = ByteBuffer.allocate(frames * 2).order(ByteOrder.LITTLE_ENDIAN)
+            for (i in 0 until frames) {
+                val o = i * 3
+                val v = (pcm[o].toInt() and 0xFF) or ((pcm[o + 1].toInt() and 0xFF) shl 8) or (pcm[o + 2].toInt() shl 16)
+                sb.putShort((v shr 8).toShort())
+            }
+            sb.array()
+        }
+        AudioFormat.ENCODING_PCM_32BIT -> {
+            val ib = ByteBuffer.wrap(pcm).order(ByteOrder.LITTLE_ENDIAN)
+            val sb = ByteBuffer.allocate((pcm.size / 4) * 2).order(ByteOrder.LITTLE_ENDIAN)
+            while (ib.remaining() >= 4) sb.putShort((ib.int shr 16).toShort())
+            sb.array()
+        }
+        else -> throw IllegalArgumentException("Unsupported PCM encoding $encoding")
     }
 
     private fun uniqueFile(dir: File, base: String, ext: String): File {

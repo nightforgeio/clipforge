@@ -5,6 +5,7 @@ import java.util.Locale
 import java.util.UUID
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToLong
 
 /* ===================== Model (persisted as JSON drafts) ===================== */
 
@@ -124,8 +125,8 @@ object TimelineOps {
         val c = p.clips[i]
         if (off < MIN_CLIP_MS || c.durationMs - off < MIN_CLIP_MS) return null
         val cut = sourceMs(c, off)
-        val first = c.copy(outMs = cut, fadeOutMs = 0)
-        val second = c.copy(id = newId(), inMs = cut, fadeInMs = 0)
+        val first = withClampedFades(c.copy(outMs = cut, fadeOutMs = 0))
+        val second = withClampedFades(c.copy(id = newId(), inMs = cut, fadeInMs = 0))
         return p.copy(clips = p.clips.toMutableList().apply { removeAt(i); add(i, second); add(i, first) })
     }
 
@@ -134,11 +135,58 @@ object TimelineOps {
         if (idx < 0) return p
         val start = starts(p)[idx]
         val len = p.clips[idx].durationMs
-        // Overlays/captions after the removed range shift left so they stay with their video.
+        // Overlays, audio, captions and markers after the removed range shift left so they stay with their video.
         return p.copy(
             clips = p.clips.filterNot { it.id == clipId },
             overlays = shiftOverlays(p.overlays, start, start + len),
+            audio = cutAudio(p.audio, start, start + len),
             markersMs = p.markersMs.filter { it < start || it >= start + len }.map { if (it >= start + len) it - len else it },
+        )
+    }
+
+    /** Remaps audio items when [from, to) is cut from the timeline. */
+    private fun cutAudio(items: List<AudioItem>, from: Long, to: Long): List<AudioItem> {
+        val len = to - from
+        return items.mapNotNull { a ->
+            val end = a.startMs + a.durationMs
+            when {
+                end <= from -> a
+                a.startMs >= to -> a.copy(startMs = a.startMs - len)
+                a.startMs >= from && end <= to -> null
+                a.startMs < from && end <= to -> a.copy(durationMs = (from - a.startMs).coerceAtLeast(0)).takeIf { it.durationMs > 0 }
+                a.startMs >= from && end > to -> a.copy(startMs = from, durationMs = (end - to).coerceAtLeast(0)).takeIf { it.durationMs > 0 }
+                else -> a.copy(durationMs = (a.durationMs - len).coerceAtLeast(0)).takeIf { it.durationMs > 0 }
+            }
+        }
+    }
+
+    /** Shifts endpoints of timed items when the timeline grows/shrinks by [delta] at position [at]. */
+    private fun shiftTimelineTail(p: Project, at: Long, delta: Long): Project {
+        if (delta == 0L) return p
+        return p.copy(
+            overlays = p.overlays.map { o ->
+                when {
+                    o.startMs >= at -> o.copy(startMs = o.startMs + delta, endMs = o.endMs + delta)
+                    o.endMs > at -> o.copy(endMs = (o.endMs + delta).coerceAtLeast(o.startMs + 1))
+                    else -> o
+                }
+            },
+            audio = p.audio.map { a ->
+                when {
+                    a.startMs >= at -> a.copy(startMs = (a.startMs + delta).coerceAtLeast(0))
+                    a.startMs + a.durationMs > at -> {
+                        val end = (a.startMs + a.durationMs + delta).coerceAtLeast(a.startMs + 1)
+                        a.copy(durationMs = end - a.startMs)
+                    }
+                    else -> a
+                }
+            },
+            markersMs = p.markersMs.mapNotNull { m ->
+                when {
+                    m >= at -> (m + delta).takeIf { it >= 0 }
+                    else -> m
+                }
+            },
         )
     }
 
@@ -149,7 +197,11 @@ object TimelineOps {
                 o.endMs <= from -> o
                 o.startMs >= to -> o.copy(startMs = o.startMs - len, endMs = o.endMs - len)
                 o.startMs >= from && o.endMs <= to -> null
-                else -> o.copy(startMs = min(o.startMs, from), endMs = max(from + 200, o.endMs - len))
+                else -> {
+                    val start = min(o.startMs, from)
+                    val end = if (o.endMs > to) o.endMs - len else from
+                    o.copy(startMs = start, endMs = max(start + 1L, end))
+                }
             }
         }
     }
@@ -169,14 +221,55 @@ object TimelineOps {
         return q
     }
 
-    fun trim(p: Project, clipId: String, inMs: Long, outMs: Long): Project = update(p, clipId) { c ->
-        val minSource = min((MIN_CLIP_MS * (if (c.isImage) 1f else c.speed)).toLong().coerceAtLeast(MIN_CLIP_MS), c.sourceDurationMs)
+    fun trim(p: Project, clipId: String, inMs: Long, outMs: Long): Project {
+        val idx = p.clips.indexOfFirst { it.id == clipId }
+        if (idx < 0) return p
+        val c = p.clips[idx]
+        val clipStart = starts(p)[idx]
+        val oldEnd = clipStart + c.durationMs
+        val minSource = min(
+            (MIN_CLIP_MS * (if (c.isImage) 1f else c.speed)).toDouble().roundToLong().coerceAtLeast(1L),
+            c.sourceDurationMs,
+        )
         val o = outMs.coerceIn(minSource, c.sourceDurationMs)
-        val i = inMs.coerceIn(0, o - minSource)
-        c.copy(inMs = i, outMs = o)
+        val i = inMs.coerceIn(0, (o - minSource).coerceAtLeast(0))
+        val updated = withClampedFades(c.copy(inMs = i, outMs = o))
+        val q = p.copy(clips = p.clips.mapIndexed { index, clip -> if (index == idx) updated else clip })
+        return retimeAfterDurationChange(q, oldEnd, clipStart + updated.durationMs)
     }
 
-    fun setSpeed(p: Project, clipId: String, speed: Float) = update(p, clipId) { it.copy(speed = if (it.isImage) 1f else speed.coerceIn(MIN_SPEED, MAX_SPEED)) }
+    fun setSpeed(p: Project, clipId: String, speed: Float): Project {
+        val idx = p.clips.indexOfFirst { it.id == clipId }
+        if (idx < 0) return p
+        val c = p.clips[idx]
+        val clipStart = starts(p)[idx]
+        val oldEnd = clipStart + c.durationMs
+        val updated = withClampedFades(c.copy(speed = if (c.isImage) 1f else speed.coerceIn(MIN_SPEED, MAX_SPEED)))
+        val q = p.copy(clips = p.clips.mapIndexed { index, clip -> if (index == idx) updated else clip })
+        return retimeAfterDurationChange(q, oldEnd, clipStart + updated.durationMs)
+    }
+
+    /** Removes the old tail range [newEnd, oldEnd) when a clip shrinks so later media follows the new end. */
+    private fun removeTimelineRange(p: Project, from: Long, to: Long): Project {
+        if (to <= from) return p
+        val len = to - from
+        return p.copy(
+            overlays = shiftOverlays(p.overlays, from, to),
+            audio = cutAudio(p.audio, from, to),
+            markersMs = p.markersMs.filter { it < from || it >= to }.map { if (it >= to) it - len else it },
+        )
+    }
+
+    private fun retimeAfterDurationChange(p: Project, oldEnd: Long, newEnd: Long): Project = when {
+        newEnd > oldEnd -> shiftTimelineTail(p, oldEnd, newEnd - oldEnd)
+        newEnd < oldEnd -> removeTimelineRange(p, newEnd, oldEnd)
+        else -> p
+    }
+
+    private fun withClampedFades(c: Clip): Clip {
+        val limit = (c.durationMs / 2).coerceAtLeast(0)
+        return c.copy(fadeInMs = c.fadeInMs.coerceIn(0, limit), fadeOutMs = c.fadeOutMs.coerceIn(0, limit))
+    }
     fun setVolume(p: Project, clipId: String, v: Float, muted: Boolean) = update(p, clipId) { it.copy(volume = v.coerceIn(0f, 2f), muted = muted) }
     fun setZoom(p: Project, clipId: String, z: Float) = update(p, clipId) { it.copy(zoom = z.coerceIn(1f, 3f)) }
     fun setFades(p: Project, clipId: String, inMs: Long, outMs: Long) = update(p, clipId) {
@@ -194,7 +287,10 @@ object TimelineOps {
     fun duplicate(p: Project, clipId: String): Project {
         val i = p.clips.indexOfFirst { it.id == clipId }
         if (i < 0) return p
-        return p.copy(clips = p.clips.toMutableList().apply { add(i + 1, p.clips[i].copy(id = newId())) })
+        val c = p.clips[i]
+        val insertion = starts(p)[i] + c.durationMs
+        val q = p.copy(clips = p.clips.toMutableList().apply { add(i + 1, c.copy(id = newId())) })
+        return shiftTimelineTail(q, insertion, c.durationMs)
     }
 
     fun append(p: Project, clips: List<Clip>) = p.copy(clips = p.clips + clips)
@@ -215,18 +311,9 @@ object TimelineOps {
         val split = splitAt(p, timelineMs) ?: return null
         val (i, _) = locate(split, timelineMs + 1) ?: return null
         val freeze = Clip(uri = imageUri, isImage = true, sourceDurationMs = durationMs, width = width, height = height, outMs = durationMs)
-        val idx = if (TimelineOps.starts(split)[i] >= timelineMs) i else i + 1
-        val shiftStart = timelineMs
-        return split.copy(
-            clips = split.clips.toMutableList().apply { add(idx, freeze) },
-            overlays = split.overlays.map { o ->
-                when {
-                    o.startMs >= shiftStart -> o.copy(startMs = o.startMs + durationMs, endMs = o.endMs + durationMs)
-                    o.endMs > shiftStart -> o.copy(endMs = o.endMs + durationMs)
-                    else -> o
-                }
-            },
-        )
+        val idx = if (starts(split)[i] >= timelineMs) i else i + 1
+        val q = split.copy(clips = split.clips.toMutableList().apply { add(idx, freeze) })
+        return shiftTimelineTail(q, timelineMs, durationMs)
     }
 
     private fun update(p: Project, clipId: String, f: (Clip) -> Clip) =
@@ -267,9 +354,9 @@ object FadeCurve {
         val c = p.clips[i]
         val start = s[i]
         val end = start + c.durationMs
-        val half = if (p.transition == TransitionStyle.NONE) 0L else p.transitionMs / 2
-        val fin = max(c.fadeInMs, if (i > 0) half else 0L)
-        val fout = max(c.fadeOutMs, if (i < p.clips.lastIndex) half else 0L)
+        val half = if (p.transition == TransitionStyle.NONE) 0L else min(p.transitionMs / 2, c.durationMs / 2)
+        val fin = min(c.durationMs / 2, max(c.fadeInMs, if (i > 0) half else 0L))
+        val fout = min(c.durationMs / 2, max(c.fadeOutMs, if (i < p.clips.lastIndex) half else 0L))
         var cover = 0f
         if (fin > 0 && tMs - start < fin) cover = max(cover, 1f - (tMs - start).toFloat() / fin)
         if (fout > 0 && end - tMs < fout) cover = max(cover, 1f - (end - tMs).toFloat() / fout)
@@ -291,7 +378,7 @@ object Srt {
     }
 
     private fun parseTime(t: String): Long? {
-        val m = Regex("""(\d+):(\d{2}):(\d{2})[,.](\d{1,3})""").matchEntire(t.trim()) ?: return null
+        val m = Regex("""^(\d+):(\d{2}):(\d{2})[,.](\d{1,3})""").find(t.trim()) ?: return null
         val (h, mi, s, ms) = m.destructured
         return h.toLong() * 3_600_000 + mi.toLong() * 60_000 + s.toLong() * 1000 + ms.padEnd(3, '0').toLong()
     }

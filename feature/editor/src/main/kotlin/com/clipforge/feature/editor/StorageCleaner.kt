@@ -25,7 +25,9 @@ object StorageCleaner {
             f.isFile && canon !in protectedPaths && nowMs - f.lastModified() >= minAgeMs &&
                 (generatedPrefixes.any { f.name.startsWith(it) } || f.name.endsWith(".pcm") || f.extension.lowercase() in setOf("png", "jpg", "m4a", "wav"))
         }
-        val staleTmp = exportsDir.listFiles().orEmpty().filter { it.isFile && it.name.endsWith(".tmp") && nowMs - it.lastModified() >= minAgeMs }
+        val staleTmp = exportsDir.listFiles().orEmpty().filter {
+            it.isFile && (it.name.endsWith(".tmp") || it.name.contains(".tmp.")) && nowMs - it.lastModified() >= minAgeMs
+        }
         return (drafts + staleTmp).sortedBy { it.name }
     }
 

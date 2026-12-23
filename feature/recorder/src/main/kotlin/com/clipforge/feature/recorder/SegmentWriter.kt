@@ -29,8 +29,9 @@ class SegmentWriter(
 
     private val queue = LinkedBlockingQueue<EncodedSample>(QUEUE_CAPACITY)
     private val guard = DropGuard()
-    private val markers = ArrayList<Long>()
+    private val pendingMarkers = ArrayList<Long>()
     private val finished = ArrayList<File>()
+    @Volatile private var totalMarkers = 0
 
     @Volatile private var videoFormat: MediaFormat? = null
     @Volatile private var audioFormat: MediaFormat? = null
@@ -54,11 +55,15 @@ class SegmentWriter(
 
     fun begin() = thread.start()
 
-    val markerCount: Int get() = synchronized(markers) { markers.size }
+    val markerCount: Int get() = totalMarkers
 
     /** Marks "now" as a highlight; stored as time within the segment that is being written. */
     fun addMarker() {
-        synchronized(markers) { markers.add(clock.adjust(System.nanoTime() / 1000)) }
+        val adjustedUs = clock.adjust(System.nanoTime() / 1000)
+        synchronized(pendingMarkers) {
+            pendingMarkers.add(adjustedUs)
+            totalMarkers++
+        }
     }
 
     override fun onFormat(track: Int, format: MediaFormat) {
@@ -68,8 +73,9 @@ class SegmentWriter(
     override fun onSample(sample: EncodedSample) {
         if (!running) return
         if (resyncAfterDrop) {
+            // After an overflow, resume on the next video keyframe and drop audio from the gap too.
             if (sample.track == EncodedSample.VIDEO && sample.isKey) resyncAfterDrop = false
-            else if (sample.track == EncodedSample.VIDEO) { droppedSamples++; return }
+            else { droppedSamples++; return }
         }
         if (!queue.offer(sample)) {
             droppedSamples++
@@ -120,7 +126,10 @@ class SegmentWriter(
         if (rel < 0) return
         val m = muxer ?: return
         if (s.track == EncodedSample.VIDEO) { if (rel <= lastVideoUs) rel = lastVideoUs + 1; lastVideoUs = rel }
-        else { if (rel <= lastAudioUs) rel = lastAudioUs + 1; lastAudioUs = rel }
+        else {
+            if (audioTrack < 0) return // audio format arrived after the video-only fallback timeout
+            if (rel <= lastAudioUs) rel = lastAudioUs + 1; lastAudioUs = rel
+        }
         lastAdjUs = adj
         val info = MediaCodec.BufferInfo().apply {
             set(0, s.data.size, rel, if (s.isKey && s.track == EncodedSample.VIDEO) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
@@ -175,8 +184,17 @@ class SegmentWriter(
     }
 
     private fun writeMarkers(file: File) {
-        val end = lastAdjUs
-        val inSeg = synchronized(markers) { markers.filter { it in segmentOriginUs..end }.map { (it - segmentOriginUs) / 1000 } }
+        val endRelUs = maxOf(lastVideoUs, lastAudioUs, lastAdjUs - segmentOriginUs, 0L)
+        val pending = synchronized(pendingMarkers) {
+            val snapshot = pendingMarkers.toList()
+            pendingMarkers.clear()
+            snapshot
+        }
+        val endMs = endRelUs / 1000
+        val inSeg = pending
+            .map { ((it - segmentOriginUs).coerceAtLeast(0L) / 1000L).coerceAtMost(endMs) }
+            .distinct()
+            .sorted()
         if (inSeg.isEmpty()) return
         try {
             File(file.path + ".markers.json").writeText("""{"markersMs":[${inSeg.joinToString(",")}]}""")

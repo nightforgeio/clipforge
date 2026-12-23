@@ -87,36 +87,53 @@ object ReverseFrames {
 class ReverseRunner(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var job: Job? = null
+    private var generation = 0
 
     fun start(uri: Uri, shortSide: Int = 480, fps: Int = 15, out: File, onState: (ExportState) -> Unit) {
         cancel()
+        val gen = generation
         job = scope.launch {
             onState(ExportState.Running(0f))
             try {
-                val file = withContext(Dispatchers.IO) { exportBlocking(uri, shortSide, fps, out, onState) }
-                onState(ExportState.Done(file))
+                val file = withContext(Dispatchers.IO) {
+                    exportBlocking(uri, shortSide, fps, out) { p ->
+                        withContext(Dispatchers.Main) { if (gen == generation) onState(ExportState.Running(p)) }
+                    }
+                }
+                if (gen == generation) onState(ExportState.Done(file))
             } catch (ce: CancellationException) {
-                out.delete()
-                onState(ExportState.Idle)
+                if (gen == generation) {
+                    out.delete()
+                    onState(ExportState.Idle)
+                }
                 throw ce
             } catch (e: Exception) {
-                out.delete()
-                onState(ExportState.Failed(e.message ?: e.javaClass.simpleName))
+                if (gen == generation) {
+                    out.delete()
+                    onState(ExportState.Failed(e.message ?: e.javaClass.simpleName))
+                }
             }
         }
     }
 
     fun cancel() {
+        generation++
         job?.cancel()
         job = null
     }
 
-    private suspend fun exportBlocking(uri: Uri, shortSide: Int, fps: Int, finalFile: File, onProgress: (ExportState) -> Unit): File {
+    private suspend fun exportBlocking(
+        uri: Uri,
+        shortSide: Int,
+        fps: Int,
+        finalFile: File,
+        onProgress: suspend (Float) -> Unit,
+    ): File {
         val r = MediaMetadataRetriever()
         var codec: MediaCodec? = null
         var muxer: MediaMuxer? = null
         finalFile.parentFile?.mkdirs()
-        val tmp = File(finalFile.parentFile, finalFile.name + ".tmp.mp4")
+        val tmp = File(finalFile.parentFile, finalFile.name + ".tmp")
         tmp.delete()
         try {
             r.setDataSource(context, uri)
@@ -186,7 +203,7 @@ class ReverseRunner(private val context: Context) {
             for (i in times.indices) {
                 kotlinx.coroutines.currentCoroutineContext().ensureActive()
                 val raw = r.getFrameAtTime(times[i] * 1000L, MediaMetadataRetriever.OPTION_CLOSEST)
-                val scaled = drawInto(raw, w, h)
+                val scaled = drawInto(raw, w, h, rot)
                 scaled.getPixels(pixels, 0, w, 0, 0, w, h)
                 if (scaled !== raw) raw?.recycle()
                 scaled.recycle()
@@ -199,10 +216,21 @@ class ReverseRunner(private val context: Context) {
                 }
                 val image = c.getInputImage(inputIdx) ?: throw IllegalStateException("Device encoder rejected YUV image input")
                 ReverseFrames.fillYuv420Image(image, pixels, w, h)
-                c.queueInputBuffer(inputIdx, 0, w * h * 3 / 2, outPts, 0)
+                // Flexible-YUV image planes can be row-stride padded; queue every byte the encoder layout needs.
+                var required = w * h * 3 / 2
+                image.planes.forEachIndexed { planeIndex, plane ->
+                    val pw = if (planeIndex == 0) w else (w + 1) / 2
+                    val ph = if (planeIndex == 0) h else (h + 1) / 2
+                    val end = (ph - 1).coerceAtLeast(0) * plane.rowStride +
+                        (pw - 1).coerceAtLeast(0) * plane.pixelStride + 1
+                    if (end > required) required = end
+                }
+                val capacity = c.getInputBuffer(inputIdx)?.capacity() ?: required
+                val size = required.coerceAtMost(capacity)
+                c.queueInputBuffer(inputIdx, 0, size, outPts, 0)
                 outPts += frameUs
                 drain(false)
-                onProgress(ExportState.Running((i + 1).toFloat() / times.size * 0.97f))
+                onProgress(((i + 1).toFloat() / times.size * 0.97f).coerceIn(0f, 1f))
             }
 
             // Signal EOS on a free input buffer.
@@ -236,14 +264,40 @@ class ReverseRunner(private val context: Context) {
         }
     }
 
-    private fun drawInto(src: Bitmap?, w: Int, h: Int): Bitmap {
+    private fun drawInto(src: Bitmap?, w: Int, h: Int, rotation: Int): Bitmap {
         val out = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
         canvas.drawColor(Color.BLACK)
         if (src != null) {
-            val scale = minOf(w.toFloat() / src.width, h.toFloat() / src.height)
-            val dw = src.width * scale; val dh = src.height * scale
-            canvas.drawBitmap(src, null, RectF((w - dw) / 2, (h - dh) / 2, (w + dw) / 2, (h + dh) / 2), Paint(Paint.FILTER_BITMAP_FLAG))
+            val quarter = rotation == 90 || rotation == 270
+            val rw = if (quarter) src.height else src.width
+            val rh = if (quarter) src.width else src.height
+            val scale = minOf(w.toFloat() / rw, h.toFloat() / rh)
+            val dw = rw * scale; val dh = rh * scale
+            val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+            canvas.save()
+            when (rotation) {
+                90 -> {
+                    canvas.translate(w.toFloat(), 0f); canvas.rotate(90f)
+                    val left = (h - dw) / 2f; val top = (w - dh) / 2f
+                    canvas.drawBitmap(src, null, RectF(left, top, left + dw, top + dh), paint)
+                }
+                180 -> {
+                    canvas.translate(w.toFloat(), h.toFloat()); canvas.rotate(180f)
+                    val left = (w - dw) / 2f; val top = (h - dh) / 2f
+                    canvas.drawBitmap(src, null, RectF(left, top, left + dw, top + dh), paint)
+                }
+                270 -> {
+                    canvas.translate(0f, h.toFloat()); canvas.rotate(270f)
+                    val left = (h - dw) / 2f; val top = (w - dh) / 2f
+                    canvas.drawBitmap(src, null, RectF(left, top, left + dw, top + dh), paint)
+                }
+                else -> {
+                    val left = (w - dw) / 2f; val top = (h - dh) / 2f
+                    canvas.drawBitmap(src, null, RectF(left, top, left + dw, top + dh), paint)
+                }
+            }
+            canvas.restore()
         }
         return out
     }

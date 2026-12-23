@@ -32,4 +32,11 @@
     <string name="st_run_button">Start export</string>
     <string name="st_remove_source_msg">Remove the selected source from this tool? No video file will be deleted.</string>
     <string name="st_share_srt">Share .srt subtitle file</string>
+    <string name="st_remove_source_title">Remove source video?</string>
+    <string name="st_gallery_permission_denied">Storage permission was denied, so the file was not saved to the gallery.</string>
+    <string name="st_srt_file">SRT: %1$s</string>
+    <string name="st_err_read_video">Could not open this video. Pick it again and check that it is still available.</string>
+    <string name="st_err_gif">GIF export failed.</string>
+    <string name="st_err_audio">Audio extraction failed.</string>
+    <string name="st_err_caption">Caption export failed.</string>
 </resources>
