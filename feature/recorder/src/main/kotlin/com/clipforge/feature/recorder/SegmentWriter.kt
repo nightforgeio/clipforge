@@ -36,7 +36,6 @@ class SegmentWriter(
     @Volatile private var videoFormat: MediaFormat? = null
     @Volatile private var audioFormat: MediaFormat? = null
     @Volatile private var running = true
-    @Volatile private var resyncAfterDrop = false
     @Volatile var droppedSamples = 0; private set
 
     private var muxer: MediaMuxer? = null
@@ -72,15 +71,14 @@ class SegmentWriter(
 
     override fun onSample(sample: EncodedSample) {
         if (!running) return
-        if (resyncAfterDrop) {
-            // After an overflow, resume on the next video keyframe and drop audio from the gap too.
-            if (sample.track == EncodedSample.VIDEO && sample.isKey) resyncAfterDrop = false
-            else { droppedSamples++; return }
-        }
         if (!queue.offer(sample)) {
-            droppedSamples++
-            if (sample.track == EncodedSample.VIDEO) resyncAfterDrop = true
-            if (guard.onDropped(System.currentTimeMillis())) onDropPressure()
+            // Writer is behind: shed the OLDEST buffered samples so the stream stays contiguous.
+            // Shedding the tail (instead of rejecting the newest sample) avoids punching A/V gaps
+            // that would desync the audio and video tracks.
+            var shed = 0
+            while (!queue.offer(sample) && queue.isNotEmpty()) { queue.poll(); shed++ }
+            droppedSamples += shed
+            if (shed > 0 && guard.onDropped(System.currentTimeMillis())) onDropPressure()
         }
     }
 
@@ -205,6 +203,6 @@ class SegmentWriter(
 
     private companion object {
         const val TAG = "SegmentWriter"
-        const val QUEUE_CAPACITY = 180
+        const val QUEUE_CAPACITY = 600
     }
 }

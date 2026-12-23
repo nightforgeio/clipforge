@@ -45,6 +45,7 @@ class ScreenRecorderEngine(
     @Volatile private var stopped = false
     private var skewUs = 0L
     private var skewChecked = false
+    private var lastSkewAdjustUs = 0L
     var currentBitrateKbps = plan.videoBitrateKbps; private set
     var actualPlan: RecordingPlan = plan; private set
 
@@ -89,8 +90,10 @@ class ScreenRecorderEngine(
                     setInteger(MediaFormat.KEY_BIT_RATE, p.videoBitrateKbps * 1000)
                     setInteger(MediaFormat.KEY_FRAME_RATE, p.fps)
                     setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-                    setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
-                    setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 500_000L)
+                    setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
+                    // Repeat the previous frame every 100 ms so static scenes keep a steady frame cadence
+                    // (no long frozen/black spans) and the video track duration stays aligned with audio.
+                    setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L)
                     if (Build.VERSION.SDK_INT >= 23) setInteger(MediaFormat.KEY_PRIORITY, 0)
                 }
                 val info = DeviceProbe.selectEncoder()
@@ -221,12 +224,22 @@ class ScreenRecorderEngine(
         }
     }
 
-    /** Frame timestamps should share the monotonic clock with audio; if not, shift them once. */
+    /**
+     * Frame timestamps should share the monotonic clock with audio; if not, shift them. The offset is
+     * re-checked periodically and smoothed so encoders whose clock drifts over long recordings (or
+     * across pauses) stay aligned with the audio track instead of slowly falling out of sync.
+     */
     private fun skew(ptsUs: Long): Long {
+        val now = System.nanoTime() / 1000
+        val diff = now - ptsUs
         if (!skewChecked) {
             skewChecked = true
-            val diff = System.nanoTime() / 1000 - ptsUs
             skewUs = if (abs(diff) > 2_000_000L) diff else 0L
+            lastSkewAdjustUs = now
+        } else if (now - lastSkewAdjustUs >= 5_000_000L) {
+            val target = if (abs(diff) > 2_000_000L) diff else skewUs
+            skewUs += (target - skewUs) / 8
+            lastSkewAdjustUs = now
         }
         return skewUs
     }
