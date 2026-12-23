@@ -23,6 +23,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import android.app.ActivityManager
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import com.clipforge.core.data.AppGraph
