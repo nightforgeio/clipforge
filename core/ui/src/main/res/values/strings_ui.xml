@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_home">Home</string>
+    <string name="nav_whats_new">What’s new</string>
+
+    <string name="home_hero_title">Create without limits</string>
+    <string name="home_hero_body">Record clean gameplay and tutorials, edit offline and publish with creator tools that respect your privacy.</string>
+    <string name="home_quick_record">Record screen</string>
+    <string name="home_quick_screenshot">Screenshot</string>
+    <string name="home_quick_facecam">Facecam</string>
+    <string name="home_quick_compress">Compress</string>
+    <string name="home_quick_gif">GIF maker</string>
+    <string name="home_quick_edit">Video editor</string>
+    <string name="home_quick_create">Creator tools</string>
+    <string name="home_quick_library">Library</string>
+    <string name="home_quick_actions">Quick actions</string>
+    <string name="home_active_title">Recording session active</string>
+    <string name="home_recent">Recent recordings</string>
+    <string name="home_see_all">See all</string>
+    <string name="home_no_recent">No recordings yet. Your saved recordings will appear here.</string>
+    <string name="home_storage_title">Storage snapshot</string>
+    <string name="home_storage_free">Free: %1$s</string>
+    <string name="home_storage_recordings">Recordings: %1$s</string>
+    <string name="home_whats_new_card">ClipForge 0.2 — clean controls &amp; creator studio</string>
+    <string name="home_whats_new_body">Hidden controls, facecam, screenshots, GIF, reverse, blur, green screen, offline captions and more.</string>
+    <string name="home_open_whats_new">See what’s new</string>
+
+    <string name="settings_storage_manager">Storage manager</string>
+    <string name="settings_storage_manager_desc">Check free space and safely clear unreferenced draft files</string>
+    <string name="settings_support">Support the developer</string>
+    <string name="settings_support_title">Like ClipForge?</string>
+    <string name="settings_support_desc">If ClipForge helps your channel, you can support future updates here. Every feature stays free and unlocked.</string>
+    <string name="settings_support_note">No ads, no locked tools and no donation popups—now or after you donate.</string>
+    <string name="settings_developed_by">Developed by KaizenFF</string>
+    <string name="settings_youtube">YouTube · @kaizenff.official</string>
+    <string name="settings_youtube_desc">Open the developer’s YouTube channel</string>
+    <string name="settings_licenses">Open-source licenses</string>
+    <string name="settings_licenses_desc">Third-party libraries and Apache 2.0 notice</string>
+    <string name="settings_feedback">Send feedback</string>
+    <string name="settings_feedback_desc">Share a bug report or idea using an app on your phone</string>
+    <string name="settings_whats_new_desc">Highlights and honest notes for version 0.2</string>
+    <string name="settings_game_profiles">Game profiles</string>
+    <string name="settings_game_profiles_desc">Presets are managed on the Record tab</string>
+
+    <string name="about_title">About ClipForge</string>
+    <string name="licenses_title">Open-source licenses</string>
+    <string name="licenses_intro">ClipForge is built with the following open-source libraries. Thank you to their maintainers.</string>
+    <string name="licenses_apache_note">All libraries listed below are distributed under the Apache License, Version 2.0 (except JUnit 4, which is test-only and licensed under EPL 1.0). Apache License 2.0 summary and full text follow.</string>
+    <string name="feedback_subject">ClipForge feedback</string>
+    <string name="feedback_body">Device: %1$s %2$s\nAndroid: %3$s\nApp version: %4$s\n\nWhat happened or what would you like improved?\n</string>
+    <string name="feedback_failed">No app is available to send feedback.</string>
+
+    <string name="whats_new_title">What’s new</string>
+    <string name="whats_new_version">ClipForge 0.2.0</string>
+    <string name="wn_1">Floating controls can be hidden from capture on supported devices, hidden on demand and auto-faded.</string>
+    <string name="wn_2">Single-app capture choice on Android 14+, plus new Pause/Resume and Screenshot Quick Settings tiles.</string>
+    <string name="wn_3">New brand logo, splash screen, adaptive navigation, Home dashboard and consistent dark/light cards.</string>
+    <string name="wn_4">Facecam overlay, screenshots and a clearer touch-indicator guide.</string>
+    <string name="wn_5">Video studio: GIF export, compressor, true reverse (silent video), blur/mosaic censor, chroma-key green screen and audio extractor.</string>
+    <string name="wn_6">Offline captions via Android’s on-device speech service (Android 13+, model required), script-to-caption timing, Hindi creator presets and highlight-to-project cuts.</string>
+    <string name="wn_7">Noise reduction on mic capture and voice-friendly export, storage manager, playback Picture-in-Picture and before/after preview.</string>
+    <string name="wn_8">Stability fixes for audio capture, callback threads, settings write storms, thumbnail memory and partial failures. Device-only features still need testing on your phone.</string>
+    <string name="wn_honest_note">What “Done” means: code compiles and unit tests pass. Features involving screen capture, OEM camera/overlay behaviour, speech models or hardware encoders must still be verified on your Realme 9 Pro 5G. See PROJECT_NOTES.md for the full matrix.</string>
+
+    <string name="perm_camera_title">Camera (facecam)</string>
+    <string name="perm_camera_why">Only used when facecam is enabled, to show your camera preview in the recording overlay. The preview stays on your phone.</string>
+    <string name="pip_button">Picture-in-picture</string>
+    <string name="pip_unavailable">Picture-in-picture is not available on this device.</string>
+    <string name="player_title_default">Player</string>
+    <string name="player_loading">Loading video…</string>
+    <string name="library_storage_card">Library uses %1$s</string>
+    <string name="library_tools_button">Tools</string>
+    <string name="library_play_app">Play in app (PiP)</string>
+    <string name="library_video_tools">Video studio (reverse, blur…)</string>
+    <string name="library_compress_short">Compress video</string>
+    <string name="library_gif_short">Export as GIF</string>
+    <string name="vt_studio_title">Video studio</string>
+    <string name="vt_studio_desc">Compress, GIF, reverse, blur/censor, green screen, audio, noise reduction and captions.</string>
+</resources>

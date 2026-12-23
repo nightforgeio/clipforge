@@ -29,6 +29,7 @@ class ScreenRecorderEngine(
     interface Listener {
         fun onFatalError(failure: Failure, detail: String?)
         fun onProjectionStopped()
+        fun onAudioFailure() {}
     }
 
     private val sinks = CopyOnWriteArrayList<SampleSink>()
@@ -38,6 +39,8 @@ class ScreenRecorderEngine(
     private var thread: HandlerThread? = null
     private var drainThread: Thread? = null
     private var audio: AudioCapture? = null
+    private var callbackThread: HandlerThread? = null
+    private var projectionCallback: MediaProjection.Callback? = null
     @Volatile private var running = false
     @Volatile private var stopped = false
     private var skewUs = 0L
@@ -49,14 +52,18 @@ class ScreenRecorderEngine(
 
     /** Creates the encoder (with fallbacks) and audio pipeline. Must run before [addSink]/[start]. */
     fun prepare(): AudioPrep {
-        projection.registerCallback(object : MediaProjection.Callback() {
+        val cbThread = HandlerThread("cf-proj-cb").also { it.start() }
+        callbackThread = cbThread
+        val callback = object : MediaProjection.Callback() {
             override fun onStop() { if (!stopped) listener.onProjectionStopped() }
-        }, Handler(HandlerThread("cf-proj-cb").also { it.start() }.looper))
+        }
+        projectionCallback = callback
+        projection.registerCallback(callback, Handler(cbThread.looper))
         configureVideo()
         var prep = AudioPrep(false, false)
         if (audioPlan.mic || audioPlan.internal) {
             val a = AudioCapture(projection, audioPlan) { sinks }
-            a.onFailure = { Log.w(TAG, "audio stopped: $it") }
+            a.onFailure = { Log.w(TAG, "audio stopped: $it"); listener.onAudioFailure() }
             prep = a.prepare()
             if (prep.any) audio = a else a.stop()
         }
@@ -137,6 +144,9 @@ class ScreenRecorderEngine(
         if (stopped) return
         stopped = true
         runCatching { display?.release() }
+        projectionCallback?.let { cb -> runCatching { projection.unregisterCallback(cb) } }
+        projectionCallback = null
+        callbackThread?.quitSafely(); callbackThread = null
         runCatching { codec?.signalEndOfInputStream() }
         drainThread?.join(5_000)
         running = false

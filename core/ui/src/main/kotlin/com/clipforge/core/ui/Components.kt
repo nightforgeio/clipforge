@@ -1,7 +1,11 @@
 package com.clipforge.core.ui
 
 import com.clipforge.core.ui.R
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +38,9 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -61,7 +68,8 @@ fun CfScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(title, maxLines = 1) },
+                title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
                 navigationIcon = {
                     if (onBack != null) {
                         IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
@@ -74,7 +82,11 @@ fun CfScreen(
         },
         bottomBar = bottomBar,
         snackbarHost = { if (snackbarHostState != null) SnackbarHost(snackbarHostState) },
-        content = content,
+        content = { pad ->
+            Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.TopCenter) {
+                Box(Modifier.fillMaxWidth().widthIn(max = 960.dp)) { content(PaddingValues(0.dp)) }
+            }
+        },
     )
 }
 
@@ -92,7 +104,7 @@ fun BigButton(
             Icon(icon, contentDescription = null, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(8.dp))
         }
-        Text(text, maxLines = 1)
+        Text(text, maxLines = 2, textAlign = TextAlign.Center)
     }
     val m = modifier.heightIn(min = 56.dp)
     if (tonal) FilledTonalButton(onClick, m, enabled = enabled, content = inner)
@@ -223,4 +235,14 @@ fun ClickableRow(title: String, subtitle: String? = null, icon: ImageVector? = n
             if (subtitle != null) Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
+}
+
+/** Original ClipForge brand mark used on onboarding, Home, Settings and the About card. */
+@Composable
+fun BrandLogo(modifier: Modifier = Modifier) {
+    Image(
+        painter = painterResource(R.drawable.cf_logo_mark),
+        contentDescription = null,
+        modifier = modifier.clip(RoundedCornerShape(22.dp)),
+    )
 }

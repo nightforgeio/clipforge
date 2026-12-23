@@ -4,6 +4,8 @@ import android.util.Log
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -12,7 +14,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/** In-memory source of truth for settings; every change is persisted atomically off the main thread. */
+/**
+ * In-memory source of truth for settings. Writes are debounced and serialized off the main thread so
+ * slider drags trigger one fsync instead of dozens of queued writes.
+ */
 class SettingsRepository(
     private val store: JsonFileStore<AppSettings>,
     private val scope: CoroutineScope,
@@ -21,19 +26,25 @@ class SettingsRepository(
     private val mutex = Mutex()
     private val _settings = MutableStateFlow(store.read(KEY) ?: AppSettings())
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
+    private var pendingWrite: Job? = null
 
     val current: AppSettings get() = _settings.value
 
     fun update(transform: (AppSettings) -> AppSettings) {
         _settings.update(transform)
-        scope.launch(io) { persist() }
+        pendingWrite?.cancel()
+        pendingWrite = scope.launch(io) {
+            delay(150)
+            persist()
+        }
     }
 
     fun updateRecorder(transform: (RecorderSettings) -> RecorderSettings) =
         update { it.copy(recorder = transform(it.recorder)) }
 
-    /** Re-reads the file (used after restoring a backup). */
+    /** Re-reads the file (used after restoring a backup). Cancels stale pending writes first. */
     fun reload() {
+        pendingWrite?.cancel()
         _settings.value = store.read(KEY) ?: AppSettings()
     }
 

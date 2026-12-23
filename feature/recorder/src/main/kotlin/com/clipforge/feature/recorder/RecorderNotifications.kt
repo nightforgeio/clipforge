@@ -34,7 +34,7 @@ object RecorderNotifications {
 
     fun recording(ctx: Context, st: RecorderUiState, canPause: Boolean, hasReplay: Boolean): Notification {
         val b = NotificationCompat.Builder(ctx, CHANNEL_RECORDING)
-            .setSmallIcon(R.drawable.cf_ic_stat_record)
+            .setSmallIcon(R.drawable.cf_logo_mark)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
@@ -55,17 +55,29 @@ object RecorderNotifications {
             if (canPause) {
                 if (st.phase == Phase.PAUSED) b.addAction(action(ctx, RecordingService.ACTION_RESUME, R.drawable.cf_ic_play, R.string.action_resume, 1))
                 else b.addAction(action(ctx, RecordingService.ACTION_PAUSE, R.drawable.cf_ic_pause, R.string.action_pause, 2))
-                b.addAction(action(ctx, RecordingService.ACTION_MARKER, R.drawable.cf_ic_flag, R.string.action_marker, 3))
             }
-            if (hasReplay) b.addAction(action(ctx, RecordingService.ACTION_SAVE_REPLAY, R.drawable.cf_ic_replay, R.string.action_save_replay_short, 4))
             b.addAction(action(ctx, RecordingService.ACTION_STOP, R.drawable.cf_ic_stop, R.string.action_stop, 5))
+            if (canPause) b.addAction(action(ctx, RecordingService.ACTION_MARKER, R.drawable.cf_ic_flag, R.string.action_marker, 3))
+            if (hasReplay) b.addAction(action(ctx, RecordingService.ACTION_SAVE_REPLAY, R.drawable.cf_ic_replay, R.string.action_save_replay_short, 4))
+            if (st.controlsHidden) b.addAction(action(ctx, RecordingService.ACTION_SHOW_CONTROLS, R.drawable.cf_ic_stat_record, R.string.overlay_show_controls, 6))
+            else b.addAction(action(ctx, RecordingService.ACTION_HIDE_CONTROLS, R.drawable.cf_ic_hide, R.string.overlay_hide_controls, 7))
         }
         return b.build()
     }
 
+    fun simple(ctx: Context, text: String): Notification =
+        NotificationCompat.Builder(ctx, CHANNEL_RECORDING)
+            .setSmallIcon(R.drawable.cf_logo_mark)
+            .setContentTitle(ctx.getString(R.string.app_name_short))
+            .setContentText(text)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setColor(ContextCompat.getColor(ctx, R.color.cf_notification))
+            .build()
+
     fun result(ctx: Context, title: String, text: String) {
         val n = NotificationCompat.Builder(ctx, CHANNEL_RESULT)
-            .setSmallIcon(R.drawable.cf_ic_stat_record).setContentTitle(title).setContentText(text)
+            .setSmallIcon(R.drawable.cf_logo_mark).setContentTitle(title).setContentText(text)
             .setAutoCancel(true).setContentIntent(openApp(ctx)).build()
         try { ctx.getSystemService(NotificationManager::class.java).notify(ID_RESULT, n) } catch (_: SecurityException) {}
     }

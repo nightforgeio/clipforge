@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
@@ -67,6 +68,7 @@ sealed interface EditorMessage {
     data class SrtImported(val count: Int) : EditorMessage
     data class Exported(val file: File) : EditorMessage
     data class ExportFailed(val detail: String) : EditorMessage
+    data object NothingToHighlight : EditorMessage
 }
 
 @OptIn(FlowPreview::class)
@@ -92,6 +94,10 @@ class EditorViewModel(app: Application, private val projectId: String) : Android
     val export: StateFlow<ExportState> = _export.asStateFlow()
     private val _recording = MutableStateFlow(false)
     val recordingVoice: StateFlow<Boolean> = _recording.asStateFlow()
+    private val _captionState = MutableStateFlow<CaptionState>(CaptionState.Idle)
+    val captionState: StateFlow<CaptionState> = _captionState.asStateFlow()
+    private var captionJob: Job? = null
+    private var activeCaptioner: OfflineCaptioner? = null
 
     private val runner = ExportRunner(app)
     private var recorder: MediaRecorder? = null
@@ -247,8 +253,71 @@ class EditorViewModel(app: Application, private val projectId: String) : Android
     fun cancelExport() { runner.cancel(); _export.value = ExportState.Idle }
     fun resetExport() { _export.value = ExportState.Idle }
 
+    fun startShortsExport() {
+        val p = _project.value ?: return
+        if (_export.value is ExportState.Running || _missing.value.isNotEmpty()) return
+        val lifted = p.overlays.map { if (it.kind == OverlayKind.CAPTION && it.y > 0.73f) it.copy(y = 0.73f) else it }
+        val shortsProject = p.copy(aspect = AspectMode.TALL_9_16, overlays = lifted)
+        val out = File(AppGraph.exportsDir, "${safeName(p.name)}_shorts_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.mp4")
+        runner.start(shortsProject, ExportOptions(1080, ExportQuality.BALANCED), out) { st ->
+            _export.value = st
+            when (st) {
+                is ExportState.Done -> say(EditorMessage.Exported(st.file))
+                is ExportState.Failed -> say(EditorMessage.ExportFailed(st.message))
+                else -> {}
+            }
+        }
+    }
+
+    fun createHighlightProject(nameSuffix: String, onOpen: (String) -> Unit) {
+        val p = _project.value ?: return
+        viewModelScope.launch {
+            val h = withContext(Dispatchers.IO) {
+                HighlightPlanner.buildHighlightProject(p, nameSuffix = nameSuffix)?.also { EditorRepository.save(it) }
+            }
+            if (h == null) say(EditorMessage.NothingToHighlight) else onOpen(h.id)
+        }
+    }
+
+    fun generateOfflineCaptions(languageTag: String) {
+        val p = _project.value ?: return
+        if (_captionState.value is CaptionState.Running) return
+        activeCaptioner?.cancel()
+        val runnerCaptioner = OfflineCaptioner(getApplication())
+        activeCaptioner = runnerCaptioner
+        captionJob?.cancel()
+        captionJob = viewModelScope.launch {
+            _captionState.value = CaptionState.Running(0, 1)
+            try {
+                val generated = runnerCaptioner.generate(p, languageTag) { done, total ->
+                    _captionState.value = CaptionState.Running(done, total.coerceAtLeast(1))
+                }
+                if (generated.isEmpty()) {
+                    _captionState.value = CaptionState.Failed(CaptionFailure.NO_AUDIO)
+                } else {
+                    edit { cur -> cur.copy(overlays = cur.overlays + generated) }
+                    _captionState.value = CaptionState.Done(generated.size)
+                }
+            } catch (_: kotlinx.coroutines.CancellationException) {
+                _captionState.value = CaptionState.Idle
+            } catch (e: CaptionException) {
+                _captionState.value = CaptionState.Failed(e.reason)
+            } catch (_: Exception) {
+                _captionState.value = CaptionState.Failed(CaptionFailure.GENERIC)
+            }
+        }
+    }
+
+    fun cancelOfflineCaptions() {
+        captionJob?.cancel(); captionJob = null
+        activeCaptioner?.cancel(); activeCaptioner = null
+        _captionState.value = CaptionState.Idle
+    }
+
     override fun onCleared() {
         runner.cancel()
+        captionJob?.cancel()
+        activeCaptioner?.cancel()
         runCatching { recorder?.release() }
         // Make sure the very last edit is on disk even if the debounce window had not elapsed.
         _project.value?.let { p -> AppGraph.appScope.launch(Dispatchers.IO) { runCatching { EditorRepository.save(p) } } }

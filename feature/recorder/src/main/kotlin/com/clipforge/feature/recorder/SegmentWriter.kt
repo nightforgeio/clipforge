@@ -187,6 +187,6 @@ class SegmentWriter(
 
     private companion object {
         const val TAG = "SegmentWriter"
-        const val QUEUE_CAPACITY = 900
+        const val QUEUE_CAPACITY = 180
     }
 }

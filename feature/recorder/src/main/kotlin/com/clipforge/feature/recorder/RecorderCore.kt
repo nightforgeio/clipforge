@@ -103,7 +103,7 @@ class EncodedSample(val track: Int, val data: ByteArray, val ptsUs: Long, val is
 }
 
 /** Rolling window of encoded samples for "save the last 30/60 seconds". */
-class ReplayBuffer(private val windowUs: Long, private val maxBytes: Long = 96L * 1024 * 1024) {
+class ReplayBuffer(private val windowUs: Long, private val maxBytes: Long = 48L * 1024 * 1024) {
     private val q = ArrayDeque<EncodedSample>()
     private var bytes = 0L
 
@@ -186,5 +186,31 @@ object PcmMixer {
             out[i] = (x + y).coerceIn(Short.MIN_VALUE.toFloat(), Short.MAX_VALUE.toFloat()).toInt().toShort()
         }
         return n
+    }
+}
+
+/** Single-threaded ring buffer for non-blocking AudioRecord reads; underruns are zero-padded to preserve clock. */
+class PcmSourceBuffer(private val capacity: Int = 65_536) {
+    private val data = ShortArray(capacity)
+    private var head = 0
+    private var size = 0
+    val available: Int get() = size
+
+    fun append(src: ShortArray, count: Int): Int {
+        val n = minOf(count, src.size, capacity - size).coerceAtLeast(0)
+        for (i in 0 until n) data[(head + size + i) % capacity] = src[i]
+        size += n
+        return n
+    }
+
+    /** Reads exactly outCount samples (or fills [out] up to its size), zero-filling missing samples. Returns real samples read. */
+    fun drain(out: ShortArray, outCount: Int = out.size): Int {
+        val target = minOf(outCount, out.size).coerceAtLeast(0)
+        val real = minOf(size, target)
+        for (i in 0 until real) out[i] = data[(head + i) % capacity]
+        for (i in real until target) out[i] = 0
+        head = (head + real) % capacity
+        size -= real
+        return real
     }
 }

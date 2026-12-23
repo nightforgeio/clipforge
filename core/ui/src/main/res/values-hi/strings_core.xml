@@ -66,7 +66,7 @@
     <string name="settings_permissions_desc">देखें ClipForge क्या एक्सेस कर सकता है और क्यों</string>
     <string name="settings_guide">स्वागत गाइड फिर से दिखाएँ</string>
     <string name="settings_privacy">गोपनीयता</string>
-    <string name="settings_privacy_desc">ClipForge में कोई विज्ञापन, एनालिटिक्स या अकाउंट नहीं है और यह इंटरनेट अनुमति भी नहीं माँगता। आपकी फ़ाइलें तब तक फ़ोन से बाहर नहीं जातीं जब तक आप उन्हें शेयर न करें।</string>
+    <string name="settings_privacy_desc">ClipForge में कोई विज्ञापन, एनालिटिक्स या अकाउंट नहीं है और यह इंटरनेट अनुमति माँगता भी नहीं। वीडियो, फ़ेसकैम झलक और बनाई गई फ़ाइलें आपके फ़ोन में ही रहती हैं जब तक आप उन्हें शेयर न करें। ऑफ़लाइन कैप्शन Android के ऑन-डिवाइस स्पीच सर्विस का उपयोग करते हैं।</string>
     <string name="settings_version">संस्करण %1$s</string>
 
     <string name="permissions_title">अनुमतियाँ</string>

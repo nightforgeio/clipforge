@@ -84,6 +84,9 @@ data class Project(
     val transitionMs: Long = 600,
     /** Highlight markers imported from the recorder, in timeline milliseconds. */
     val markersMs: List<Long> = emptyList(),
+    val censor: CensorSpec = CensorSpec(),
+    val greenScreen: GreenScreenSpec = GreenScreenSpec(),
+    val denoiseAudio: Boolean = false,
 ) {
     val totalDurationMs: Long get() = clips.sumOf { it.durationMs }
 }

@@ -73,7 +73,7 @@
     <string name="rec_split">ऑटो स्प्लिट</string>
     <string name="rec_split_desc">हर कुछ मिनट में नई फ़ाइल शुरू करता है। फ़ोन क्रैश हो तो सिर्फ़ मौजूदा हिस्सा जोखिम में रहता है।</string>
     <string name="rec_floating">फ़्लोटिंग बटन</string>
-    <string name="rec_floating_desc">किसी भी ऐप के ऊपर पॉज़, मार्कर, ड्रॉइंग और स्टॉप। यह वीडियो में हल्का पारदर्शी दिखता है।</string>
+    <string name="rec_floating_desc">किसी भी ऐप के ऊपर पॉज़, मार्कर, छिपाना और स्टॉप। जहाँ Android सुरक्षित ओवरले छोड़ता है, वहाँ यह वीडियो में नहीं आता।</string>
     <string name="rec_thermal">ओवरहीटिंग सुरक्षा</string>
     <string name="rec_thermal_desc">फ़ोन गर्म होने पर बिटरेट घटाता है और हालत गंभीर होने पर सहेजकर रोक देता है।</string>
     <string name="rec_watermark">वॉटरमार्क</string>

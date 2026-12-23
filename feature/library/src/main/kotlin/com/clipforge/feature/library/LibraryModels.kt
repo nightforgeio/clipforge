@@ -10,10 +10,12 @@ data class LibraryItem(val file: File, val kind: LibraryKind) {
     val sizeBytes: Long get() = file.length()
     val modified: Long get() = file.lastModified()
     val isVideo: Boolean get() = file.extension.lowercase() in VIDEO_EXT
+    val isAudio: Boolean get() = file.extension.lowercase() in AUDIO_EXT
     companion object {
         val VIDEO_EXT = setOf("mp4", "mkv", "webm", "3gp")
         val IMAGE_EXT = setOf("png", "jpg", "jpeg", "gif", "webp")
-        val ALL_EXT = VIDEO_EXT + IMAGE_EXT + setOf("srt")
+        val AUDIO_EXT = setOf("m4a", "mp3", "wav", "aac", "ogg")
+        val ALL_EXT = VIDEO_EXT + IMAGE_EXT + AUDIO_EXT + setOf("srt")
     }
 }
 

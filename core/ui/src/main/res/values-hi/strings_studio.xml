@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vt_studio_intro">एक टूल चुनें, वीडियो चुनें और ऑफ़लाइन एक्सपोर्ट करें। फ़ाइलें Library में दिखेंगी।</string>
+    <string name="st_compress_title">वीडियो कंप्रेसर</string>
+    <string name="st_gif_title">GIF एक्सपोर्ट</string>
+    <string name="st_reverse_title">रिवर्स वीडियो</string>
+    <string name="st_censor_title">ब्लर / सेंसर</string>
+    <string name="st_green_title">ग्रीन स्क्रीन</string>
+    <string name="st_audio_title">ऑडियो निकालें</string>
+    <string name="st_noise_title">शोर कम करें</string>
+    <string name="st_captions_title">ऑफ़लाइन कैप्शन</string>
+    <string name="st_player_title">पिक्चर-इन-पिक्चर</string>
+    <string name="st_choose_video">वीडियो चुनें</string>
+    <string name="st_change_video">वीडियो बदलें</string>
+    <string name="st_run_button">एक्सपोर्ट शुरू करें</string>
+</resources>

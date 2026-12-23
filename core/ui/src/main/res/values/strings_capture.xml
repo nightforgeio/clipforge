@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="overlay_hide_controls">Hide controls</string>
+    <string name="overlay_show_controls">Show controls</string>
+    <string name="rec_capture_mode">Screen capture scope</string>
+    <string name="rec_capture_single">Single app</string>
+    <string name="rec_capture_full">Full screen</string>
+    <string name="rec_capture_single_desc">Android 14+: choose “A single app” in Android’s confirmation screen. Only that app is captured; other apps, notifications and ClipForge’s floating controls stay out of the video.</string>
+    <string name="rec_single_app_fallback">Single-app capture needs Android 14 or newer. On this Android version ClipForge falls back to full-screen capture.</string>
+    <string name="rec_overlay_privacy">Hide floating button from video</string>
+    <string name="rec_overlay_privacy_desc">Marks only the control bubble as secure (FLAG_SECURE) so Android can exclude it from screen capture while it stays visible on your phone.</string>
+    <string name="rec_auto_fade">Auto-fade floating button</string>
+    <string name="rec_privacy_honest_note">Where controls can still appear: (1) Realme/OEM builds that do not honour FLAG_SECURE for overlays—test a 5-second clip first; (2) watermark and on-screen drawing are intentionally recorded; (3) touch indicators drawn by Android’s “Show taps” appear in full-screen capture; (4) Android’s consent prompt appears before recording starts and is not recorded.</string>
+    <string name="rec_warn_facecam_unavailable">Facecam could not be started. Allow camera and display-over-apps permission, and close other apps using the camera.</string>
+</resources>

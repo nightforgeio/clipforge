@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clipforge.core.ui.*
+import com.clipforge.feature.editor.HindiCreatorPresets
 import kotlinx.coroutines.launch
 import java.text.DateFormat
 import java.time.Instant
@@ -194,6 +195,12 @@ internal fun TitlesScreen(snackbar: SnackbarHostState, onBack: () -> Unit) {
         }
         SectionHeader(stringResource(R.string.titles_titles))
         titles.forEach { t -> CopyRow(t, titleLen = true) { copy(t) } }
+        SectionHeader(stringResource(R.string.editor_hindi_text))
+        val hindiTopic = topic.ifBlank { "गेमिंग" }
+        HindiCreatorPresets.titles.forEach { tpl -> val t = TemplateEngine.fill(tpl, vars + mapOf("topic" to hindiTopic)); CopyRow(t, titleLen = true) { copy(t) } }
+        SectionHeader(stringResource(R.string.titles_topic))
+        HindiCreatorPresets.hooks.forEach { tpl -> val h = TemplateEngine.fill(tpl, mapOf("topic" to hindiTopic)); CopyRow(h, titleLen = false) { copy(h) } }
+        TextButton(onClick = { copy(HindiCreatorPresets.baseTags.joinToString(" ")) }, modifier = Modifier.padding(horizontal = 16.dp).heightIn(min = 48.dp)) { Text(HindiCreatorPresets.baseTags.joinToString(" ")) }
         SectionHeader(stringResource(R.string.titles_description))
         ChoiceChips(options = listOf(0 to stringResource(R.string.titles_desc_basic), 1 to stringResource(R.string.titles_desc_tutorial), 2 to stringResource(R.string.titles_desc_review)), selected = descIdx, onSelect = { descIdx = it })
         CfCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { Text(descs[descIdx], Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium) }
@@ -493,4 +500,9 @@ internal fun TeleprompterScreen(scriptId: String, onBack: () -> Unit) {
 }
 
 @Composable
-fun CreatorEntry(snackbar: SnackbarHostState, onOpenProject: (String) -> Unit) = CreatorHub(snackbar, onOpenProject)
+fun CreatorEntry(
+    snackbar: SnackbarHostState,
+    onOpenProject: (String) -> Unit,
+    initialVideoTool: String? = null,
+    onConsumeInitialTool: () -> Unit = {},
+) = CreatorHub(snackbar, onOpenProject, initialVideoTool, onConsumeInitialTool)

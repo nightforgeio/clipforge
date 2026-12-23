@@ -73,7 +73,7 @@
     <string name="rec_split">Auto split</string>
     <string name="rec_split_desc">Starts a new file every few minutes. If the phone crashes, only the current part is at risk.</string>
     <string name="rec_floating">Floating button</string>
-    <string name="rec_floating_desc">Pause, marker, drawing and stop on top of any app. It is visible in the video, semi-transparent.</string>
+    <string name="rec_floating_desc">Pause, marker, hide and stop above other apps. Kept out of recordings where Android honours secure overlays.</string>
     <string name="rec_thermal">Overheating protection</string>
     <string name="rec_thermal_desc">Lowers bitrate when the phone gets hot and saves and stops if it becomes critical.</string>
     <string name="rec_watermark">Watermark</string>

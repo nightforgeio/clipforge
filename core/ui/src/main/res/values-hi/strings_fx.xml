@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="editor_before">पहले</string>
+    <string name="editor_after">बाद</string>
+    <string name="editor_shorts_export">एक टैप Shorts एक्सपोर्ट (9:16)</string>
+    <string name="editor_hindi_text">हिंदी टेक्स्ट प्रीसेट</string>
+    <string name="editor_offline_captions">ऑफ़लाइन कैप्शन</string>
+    <string name="editor_generate_captions">कैप्शन बनाएँ और जोड़ें</string>
+    <string name="fx_mosaic">मोज़ेक</string>
+    <string name="fx_blur">ब्लर</string>
+    <string name="fx_solid_bar">ठोस कवर</string>
+</resources>

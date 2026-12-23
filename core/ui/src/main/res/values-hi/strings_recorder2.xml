@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rec_facecam">फ़ेसकैम ओवरले</string>
+    <string name="rec_facecam_desc">कैमरे की झलक रिकॉर्डिंग में छोटी खिड़की में दिखाता है। खिसकाने के लिए खींचें, कैमरा बदलने के लिए दो बार टैप करें।</string>
+    <string name="rec_facecam_size">फ़ेसकैम आकार</string>
+    <string name="rec_facecam_small">छोटा</string>
+    <string name="rec_facecam_medium">मध्यम</string>
+    <string name="rec_facecam_large">बड़ा</string>
+    <string name="rec_facecam_front">डिफ़ॉल्ट रूप से सामने का कैमरा</string>
+    <string name="rec_noise_reduction">माइक शोर कम करें</string>
+    <string name="rec_auto_stop">ऑटो-स्टॉप टाइमर</string>
+    <string name="rec_profiles_title">गेम प्रोफ़ाइल</string>
+    <string name="rec_profile_save">वर्तमान सेटिंग सहेजें</string>
+    <string name="rec_profile_name">प्रोफ़ाइल का नाम</string>
+    <string name="rec_profile_package">गेम पैकेज (वैकल्पिक)</string>
+    <string name="rec_profile_apply">लागू करें</string>
+    <string name="rec_profile_launch">गेम खोलें</string>
+    <string name="rec_profile_not_installed">यह गेम इस फ़ोन पर नहीं मिला।</string>
+    <string name="rec_profile_saved">प्रोफ़ाइल सहेजी गई</string>
+    <string name="rec_touches_status_on">Android टैप दिखाएँ: चालू है</string>
+    <string name="rec_touches_status_off">Android टैप दिखाएँ: बंद है</string>
+    <string name="rec_touches_copied">ADB कमांड कॉपी हो गई</string>
+</resources>

@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vt_studio_intro">Pick a tool, choose a video and export offline. Tools save to Movies/ClipForge (or Music for extracted audio) and appear in Library.</string>
+    <string name="st_compress_title">Video compressor</string>
+    <string name="st_compress_desc">Smaller H.264 file with bitrate and resolution control.</string>
+    <string name="st_gif_title">GIF export</string>
+    <string name="st_gif_desc">Animated looping GIF from any video clip.</string>
+    <string name="st_reverse_title">Reverse</string>
+    <string name="st_reverse_desc">True reverse motion video (silent audio track).</string>
+    <string name="st_censor_title">Blur / censor</string>
+    <string name="st_censor_desc">Blur, mosaic or cover faces and sensitive regions.</string>
+    <string name="st_green_title">Green screen</string>
+    <string name="st_green_desc">Chroma-key green/blue background replacement.</string>
+    <string name="st_audio_title">Audio extractor</string>
+    <string name="st_audio_desc">Extract M4A without re-encoding, or WAV for other codecs.</string>
+    <string name="st_noise_title">Noise reduction</string>
+    <string name="st_noise_desc">Voice-friendly hum filter and gentle noise gate.</string>
+    <string name="st_captions_title">Offline captions</string>
+    <string name="st_captions_desc">On-device speech to captioned MP4 + SRT (Android 13+).</string>
+    <string name="st_player_title">Picture-in-picture</string>
+    <string name="st_player_desc">Watch in a floating window over other apps.</string>
+    <string name="st_running_banner">Studio task running… %1$d%%</string>
+    <string name="st_running_percent">Processing… %1$d%%</string>
+    <string name="st_no_source">No source video selected yet.</string>
+    <string name="st_choose_video">Choose video</string>
+    <string name="st_change_video">Change video</string>
+    <string name="st_reverse_note">Reverse is rendered frame-by-frame in reverse order and has no audio track. Long clips take longer and warm the phone; 480p at 12–15 fps is fastest.</string>
+    <string name="st_audio_note">AAC audio is copied losslessly into .m4a without re-encoding. Other codecs (such as Opus in some WebM files) are decoded to uncompressed .wav. Saved in Library.</string>
+    <string name="st_caption_output_note">Creates an MP4 with captions drawn into the video AND a matching .srt file. Requires Android 13+ and an installed offline English/Hindi speech model.</string>
+    <string name="st_player_note">Opens the internal player. Tap the picture-in-picture icon, or press Home while playing, to float the video over other apps.</string>
+    <string name="st_retry">Retry</string>
+    <string name="st_run_button">Start export</string>
+    <string name="st_remove_source_msg">Remove the selected source from this tool? No video file will be deleted.</string>
+    <string name="st_share_srt">Share .srt subtitle file</string>
+</resources>

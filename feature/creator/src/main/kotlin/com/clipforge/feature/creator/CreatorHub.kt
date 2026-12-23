@@ -87,13 +87,32 @@ private enum class CreatorTool(val title: Int, val desc: Int, val icon: ImageVec
 /** Create tab. Sub-screens are plain state (no extra NavHost) so Back returns to this grid. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun CreatorHub(snackbar: SnackbarHostState, onOpenProject: (String) -> Unit, vm: CreatorViewModel = viewModel()) {
+fun CreatorHub(snackbar: SnackbarHostState, onOpenProject: (String) -> Unit, initialVideoTool: String? = null, onConsumeInitialTool: () -> Unit = {}, vm: CreatorViewModel = viewModel()) {
     var screen by rememberSaveable { mutableStateOf("hub") }
     var arg by rememberSaveable { mutableStateOf("") }
+    var videoToolSeed by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(initialVideoTool) {
+        if (!initialVideoTool.isNullOrBlank()) {
+            screen = "VIDEO_TOOLS"
+            videoToolSeed = initialVideoTool
+            onConsumeInitialTool()
+        }
+    }
     BackHandler(enabled = screen != "hub") { screen = if (screen.startsWith("design:")) "tool:" + (CreatorStores.designs.read(arg)?.kind?.name ?: "THUMBNAIL") else "hub"; if (screen == "hub") arg = "" }
     when {
+        screen == "VIDEO_TOOLS" -> VideoToolsHub(videoToolSeed, snackbar, onOpenProject, onBack = { screen = "hub"; videoToolSeed = null })
         screen == "hub" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp)) {
             Text(stringResource(R.string.ct_intro_line), Modifier.padding(4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            CfCard(Modifier.fillMaxWidth().padding(bottom = 12.dp), onClick = { videoToolSeed = null; screen = "VIDEO_TOOLS" }) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.MovieCreation, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(34.dp))
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        Text(stringResource(R.string.vt_studio_title), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.vt_studio_desc), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Icon(Icons.Rounded.ChevronRight, null)
+                }
+            }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), maxItemsInEachRow = 2) {
                 CreatorTool.entries.forEach { t ->
                     CfCard(Modifier.weight(1f).defaultMinSize(minHeight = 132.dp), onClick = {

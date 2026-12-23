@@ -43,6 +43,9 @@ import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AddCircle
+import androidx.compose.material.icons.rounded.BlurOn
+import androidx.compose.material.icons.rounded.Colorize
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentCut
@@ -140,12 +143,14 @@ private enum class Tool(val title: Int, val icon: ImageVector) {
     CAPTIONS(R.string.editor_tool_captions, Icons.Rounded.Subtitles),
     AUDIO(R.string.editor_tool_audio, Icons.Rounded.MusicNote),
     FADES(R.string.editor_tool_fades, Icons.Rounded.Gradient),
+    CENSOR(R.string.editor_censor_tool, Icons.Rounded.BlurOn),
+    GREEN(R.string.editor_green_tool, Icons.Rounded.Colorize),
     EXPORT(R.string.editor_tool_export, Icons.Rounded.IosShare),
 }
 
 @OptIn(UnstableApi::class)
 @Composable
-fun EditorScreen(projectId: String, onBack: () -> Unit) {
+fun EditorScreen(projectId: String, onBack: () -> Unit, onOpenProject: (String) -> Unit = {}) {
     val context = LocalContext.current
     val vm: EditorViewModel = viewModel(key = projectId, factory = viewModelFactory {
         initializer { EditorViewModel(context.applicationContext as Application, projectId) }
@@ -156,13 +161,13 @@ fun EditorScreen(projectId: String, onBack: () -> Unit) {
     when {
         failed -> CfScreen(stringResource(R.string.tab_edit), onBack) { pad -> EmptyState(Icons.Rounded.Delete, stringResource(R.string.editor_load_failed_title), stringResource(R.string.editor_load_failed_message), Modifier.padding(pad)) }
         p == null -> CfScreen(stringResource(R.string.tab_edit), onBack) { pad -> Box(Modifier.fillMaxSize().padding(pad), Alignment.Center) { CircularProgressIndicator() } }
-        else -> EditorContent(p, vm, onBack)
+        else -> EditorContent(p, vm, onBack, onOpenProject)
     }
 }
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun EditorContent(p: Project, vm: EditorViewModel, onBack: () -> Unit) {
+private fun EditorContent(p: Project, vm: EditorViewModel, onBack: () -> Unit, onOpenProject: (String) -> Unit) {
     val context = LocalContext.current
     val canUndo by vm.canUndo.collectAsStateWithLifecycle()
     val canRedo by vm.canRedo.collectAsStateWithLifecycle()
@@ -174,6 +179,7 @@ private fun EditorContent(p: Project, vm: EditorViewModel, onBack: () -> Unit) {
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
     var playhead by remember { mutableLongStateOf(0L) }
     var playing by remember { mutableStateOf(false) }
+    var beforeOriginal by rememberSaveable { mutableStateOf(false) }
     val total = p.totalDurationMs
     val selected = p.clips.firstOrNull { it.id == selectedId } ?: p.clips.firstOrNull()
 
@@ -204,10 +210,13 @@ private fun EditorContent(p: Project, vm: EditorViewModel, onBack: () -> Unit) {
         player.prepare()
         if (items.isNotEmpty()) seekTo(keep)
     }
-    LaunchedEffect(p.filter, p.adjust, p.aspect) {
+    LaunchedEffect(p.filter, p.adjust, p.aspect, p.censor, p.greenScreen, beforeOriginal) {
         val fx = mutableListOf<androidx.media3.common.Effect>()
-        p.aspect.ratio?.let { fx += Presentation.createForAspectRatio(it, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP) }
-        fx += FilterEffects.forProject(p)
+        if (!beforeOriginal) {
+            p.aspect.ratio?.let { fx += Presentation.createForAspectRatio(it, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP) }
+            fx += FilterEffects.forProject(p)
+            fx += VisualEffectFactory.customEffects(context, p)
+        }
         player.setVideoEffects(fx)
     }
     LaunchedEffect(playing, p.clips, p.voiceEffect) {
@@ -221,7 +230,7 @@ private fun EditorContent(p: Project, vm: EditorViewModel, onBack: () -> Unit) {
                 playhead = TimelineOps.starts(p).getOrElse(i) { 0L } + (player.currentPosition / speed).toLong()
             }
             if (player.playbackState == Player.STATE_ENDED) { player.pause(); break }
-            delay(60)
+            delay(100)
         }
     }
 
@@ -234,6 +243,7 @@ private fun EditorContent(p: Project, vm: EditorViewModel, onBack: () -> Unit) {
         EditorMessage.AudioImportFailed to stringResource(R.string.editor_msg_audio_import_failed),
         EditorMessage.VoiceFailed to stringResource(R.string.editor_msg_voice_failed),
         EditorMessage.SourceMissing to stringResource(R.string.editor_msg_source_missing),
+        EditorMessage.NothingToHighlight to stringResource(R.string.editor_msg_nothing_highlight),
     )
     val tSrtSaved = stringResource(R.string.editor_msg_srt_saved)
     val tSrtImported = stringResource(R.string.editor_msg_srt_imported)
@@ -256,12 +266,14 @@ private fun EditorContent(p: Project, vm: EditorViewModel, onBack: () -> Unit) {
     CfScreen(
         title = p.name, onBack = onBack, snackbarHostState = snackbar,
         actions = {
+            val highlightSuffixText = stringResource(R.string.editor_highlights_suffix)
+            IconButton(onClick = { vm.createHighlightProject(highlightSuffixText, onOpenProject) }, enabled = p.markersMs.isNotEmpty(), modifier = Modifier.size(48.dp)) { Icon(Icons.Rounded.Flag, stringResource(R.string.editor_highlights_button)) }
             IconButton(onClick = vm::undo, enabled = canUndo, modifier = Modifier.size(48.dp)) { Icon(Icons.AutoMirrored.Rounded.Undo, stringResource(R.string.editor_undo)) }
             IconButton(onClick = vm::redo, enabled = canRedo, modifier = Modifier.size(48.dp)) { Icon(Icons.AutoMirrored.Rounded.Redo, stringResource(R.string.editor_redo)) }
         },
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
-            Preview(p, player, playhead)
+            Preview(p, player, playhead, beforeOriginal, { beforeOriginal = it })
             Transport(p, playhead, playing, total,
                 onToggle = {
                     if (p.clips.isEmpty()) return@Transport
@@ -292,6 +304,8 @@ private fun EditorContent(p: Project, vm: EditorViewModel, onBack: () -> Unit) {
                     Tool.CAPTIONS -> CaptionPanel(p, playhead, vm)
                     Tool.AUDIO -> AudioPanel(p, playhead, vm)
                     Tool.FADES -> FadePanel(p, selected, vm)
+                    Tool.CENSOR -> CensorPanel(p, vm)
+                    Tool.GREEN -> GreenScreenPanel(p, vm)
                     Tool.EXPORT -> ExportPanel(p, vm, missing.isNotEmpty())
                 }
             }
@@ -302,10 +316,12 @@ private fun EditorContent(p: Project, vm: EditorViewModel, onBack: () -> Unit) {
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun Preview(p: Project, player: ExoPlayer, playhead: Long) {
+private fun Preview(p: Project, player: ExoPlayer, playhead: Long, showBefore: Boolean, onBeforeChange: (Boolean) -> Unit) {
     val first = p.clips.firstOrNull()
-    val ratio = p.aspect.ratio ?: if (first != null && first.width > 0 && first.height > 0) first.width.toFloat() / first.height else 16f / 9f
-    Box(Modifier.fillMaxWidth().height(230.dp).background(Color.Black), Alignment.Center) {
+    val ratio = if (showBefore) {
+        if (first != null && first.width > 0 && first.height > 0) first.width.toFloat() / first.height else 16f / 9f
+    } else p.aspect.ratio ?: if (first != null && first.width > 0 && first.height > 0) first.width.toFloat() / first.height else 16f / 9f
+    Box(Modifier.fillMaxWidth().height(240.dp).background(Color.Black), Alignment.Center) {
         BoxWithConstraints(Modifier.fillMaxHeight().aspectRatio(ratio, matchHeightConstraintsFirst = true)) {
             AndroidView(
                 factory = { ctx -> PlayerView(ctx).apply { useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT; this.player = player; setShutterBackgroundColor(android.graphics.Color.BLACK) } },
@@ -313,7 +329,7 @@ private fun Preview(p: Project, player: ExoPlayer, playhead: Long) {
                 modifier = Modifier.fillMaxSize(),
             )
             val h = maxHeight
-            TimelineOps.overlaysAt(p, playhead).forEach { o ->
+            if (!showBefore) TimelineOps.overlaysAt(p, playhead).forEach { o ->
                 Text(
                     o.text,
                     modifier = Modifier.align(BiasAlignment(o.x * 2 - 1, o.y * 2 - 1)).then(
@@ -323,6 +339,10 @@ private fun Preview(p: Project, player: ExoPlayer, playhead: Long) {
                     style = MaterialTheme.typography.titleMedium,
                 )
             }
+        }
+        Row(Modifier.align(Alignment.TopStart).padding(8.dp).background(Color(0xB314141C), RoundedCornerShape(18.dp))) {
+            Text(stringResource(R.string.editor_before), Modifier.clickable { onBeforeChange(true) }.padding(horizontal = 10.dp, vertical = 5.dp), color = if (showBefore) Color(0xFFFFC857) else Color.White, fontWeight = if (showBefore) androidx.compose.ui.text.font.FontWeight.Bold else null, style = MaterialTheme.typography.labelMedium)
+            Text(stringResource(R.string.editor_after), Modifier.clickable { onBeforeChange(false) }.padding(horizontal = 10.dp, vertical = 5.dp), color = if (!showBefore) Color(0xFFFFC857) else Color.White, fontWeight = if (!showBefore) androidx.compose.ui.text.font.FontWeight.Bold else null, style = MaterialTheme.typography.labelMedium)
         }
         if (p.clips.isEmpty()) Text(stringResource(R.string.editor_no_clips), color = Color.White)
     }

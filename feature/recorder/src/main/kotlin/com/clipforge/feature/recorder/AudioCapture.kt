@@ -9,23 +9,28 @@ import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.NoiseSuppressor
 import android.media.projection.MediaProjection
 import android.os.Build
 import android.util.Log
 import java.nio.ByteOrder
 
-data class AudioPlan(val mic: Boolean, val internal: Boolean, val micGain: Float, val internalGain: Float)
+data class AudioPlan(val mic: Boolean, val internal: Boolean, val micGain: Float, val internalGain: Float, val noiseSuppression: Boolean = true)
 data class AudioPrep(val mic: Boolean, val internal: Boolean) { val any get() = mic || internal }
 
 /**
- * Captures microphone and/or internal (playback) audio as mono 16-bit PCM, mixes them with separate gains
- * and encodes to AAC. Internal audio needs Android 10+ and an active MediaProjection.
+ * Captures microphone and/or internal playback audio as mono 16-bit PCM, mixes on a fixed 20 ms clock
+ * and encodes AAC. Both AudioRecords use READ_NON_BLOCKING so a stalled mic cannot starve game audio.
+ * Android audio effects (NoiseSuppressor / AcousticEchoCanceler) are applied only when supported.
  */
 class AudioCapture(private val projection: MediaProjection, private val plan: AudioPlan, private val sinks: () -> List<SampleSink>) {
     private var micRec: AudioRecord? = null
     private var sysRec: AudioRecord? = null
     private var encoder: MediaCodec? = null
     private var thread: Thread? = null
+    private var noiseSuppressor: NoiseSuppressor? = null
+    private var echoCanceler: AcousticEchoCanceler? = null
     @Volatile private var running = false
     @Volatile var micGain = plan.micGain
     @Volatile var internalGain = plan.internalGain
@@ -33,49 +38,71 @@ class AudioCapture(private val projection: MediaProjection, private val plan: Au
 
     @SuppressLint("MissingPermission")
     fun prepare(): AudioPrep {
-        val minBuf = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(CHUNK * 8)
-        val fmt = AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_IN_MONO).build()
-        if (plan.mic) {
-            micRec = try {
-                AudioRecord.Builder().setAudioSource(MediaRecorder.AudioSource.MIC).setAudioFormat(fmt).setBufferSizeInBytes(minBuf * 2).build()
-                    .takeIf { it.state == AudioRecord.STATE_INITIALIZED }
-            } catch (e: Exception) { Log.w(TAG, "mic init failed", e); null }
-        }
-        if (plan.internal && Build.VERSION.SDK_INT >= 29) {
-            sysRec = try {
-                val cfg = AudioPlaybackCaptureConfiguration.Builder(projection)
-                    .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
-                    .addMatchingUsage(AudioAttributes.USAGE_GAME)
-                    .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
-                    .build()
-                AudioRecord.Builder().setAudioFormat(fmt).setBufferSizeInBytes(minBuf * 2).setAudioPlaybackCaptureConfig(cfg).build()
-                    .takeIf { it.state == AudioRecord.STATE_INITIALIZED }
-            } catch (e: Exception) { Log.w(TAG, "internal audio init failed", e); null }
-        }
-        val prep = AudioPrep(micRec != null, sysRec != null)
-        if (prep.any) {
-            val f = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, RATE, 1).apply {
-                setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
-                setInteger(MediaFormat.KEY_BIT_RATE, 128_000)
-                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, CHUNK * 4)
+        try {
+            val minBuf = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT).coerceAtLeast(CHUNK * 8)
+            val fmt = AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(RATE).setChannelMask(AudioFormat.CHANNEL_IN_MONO).build()
+            if (plan.mic) {
+                micRec = try {
+                    AudioRecord.Builder().setAudioSource(MediaRecorder.AudioSource.MIC).setAudioFormat(fmt).setBufferSizeInBytes(minBuf * 2).build()
+                        .takeIf { it.state == AudioRecord.STATE_INITIALIZED }
+                } catch (e: Exception) { Log.w(TAG, "mic init failed", e); null }
+                micRec?.let { r -> attachEffects(r.audioSessionId) }
             }
-            encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC).also {
-                it.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            if (plan.internal && Build.VERSION.SDK_INT >= 29) {
+                sysRec = try {
+                    val cfg = AudioPlaybackCaptureConfiguration.Builder(projection)
+                        .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                        .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                        .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+                        .build()
+                    AudioRecord.Builder().setAudioFormat(fmt).setBufferSizeInBytes(minBuf * 2).setAudioPlaybackCaptureConfig(cfg).build()
+                        .takeIf { it.state == AudioRecord.STATE_INITIALIZED }
+                } catch (e: Exception) { Log.w(TAG, "internal audio init failed", e); null }
             }
+            val prep = AudioPrep(micRec != null, sysRec != null)
+            if (prep.any) {
+                val f = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, RATE, 1).apply {
+                    setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+                    setInteger(MediaFormat.KEY_BIT_RATE, 128_000)
+                    setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, CHUNK * 4)
+                }
+                encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC).also {
+                    it.configure(f, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+                }
+            }
+            return prep
+        } catch (e: Exception) {
+            stop()
+            throw e
         }
-        return prep
+    }
+
+    private fun attachEffects(sessionId: Int) {
+        if (sessionId <= 0) return
+        if (plan.noiseSuppression && NoiseSuppressor.isAvailable()) {
+            noiseSuppressor = try { NoiseSuppressor.create(sessionId)?.also { it.enabled = true } } catch (_: Exception) { null }
+        }
+        if (AcousticEchoCanceler.isAvailable()) {
+            echoCanceler = try { AcousticEchoCanceler.create(sessionId)?.also { it.enabled = true } } catch (_: Exception) { null }
+        }
     }
 
     fun start() {
         val enc = encoder ?: return
         enc.start()
         running = true
-        thread = Thread({ loop(enc) }, "cf-audio").also { it.start() }
+        thread = Thread({ loop(enc) }, "cf-audio").also { it.isDaemon = true; it.start() }
     }
 
     fun stop() {
         running = false
-        thread?.join(5_000)
+        thread?.join(4_000)
+        thread = null
+        runCatching { noiseSuppressor?.release() }
+        runCatching { echoCanceler?.release() }
+        noiseSuppressor = null; echoCanceler = null
+        runCatching { micRec?.stop() }
+        runCatching { sysRec?.stop() }
         runCatching { micRec?.release() }
         runCatching { sysRec?.release() }
         runCatching { encoder?.stop() }
@@ -84,56 +111,86 @@ class AudioCapture(private val projection: MediaProjection, private val plan: Au
     }
 
     private fun loop(enc: MediaCodec) {
-        val micBuf = ShortArray(CHUNK)
-        val sysBuf = ShortArray(CHUNK)
+        val raw = ShortArray(4096)
+        val micChunk = ShortArray(CHUNK)
+        val sysChunk = ShortArray(CHUNK)
         val mixed = ShortArray(CHUNK)
+        val micRing = PcmSourceBuffer()
+        val sysRing = PcmSourceBuffer()
         val info = MediaCodec.BufferInfo()
         var totalSamples = 0L
-        var startUs = -1L
+        var failed = false
         try {
             micRec?.startRecording()
             sysRec?.startRecording()
+            var startUs = System.nanoTime() / 1000
+            var nextTickNs = System.nanoTime()
             while (running) {
-                val nm = micRec?.read(micBuf, 0, CHUNK, AudioRecord.READ_BLOCKING) ?: 0
-                val ns = sysRec?.read(sysBuf, 0, CHUNK, AudioRecord.READ_BLOCKING) ?: 0
-                if (nm < 0 || ns < 0) { onFailure?.invoke("audio read error ${minOf(nm, ns)}"); break }
+                micRec?.let { r ->
+                    while (true) {
+                        val n = r.read(raw, 0, raw.size, AudioRecord.READ_NON_BLOCKING)
+                        if (n <= 0) break
+                        micRing.append(raw, n)
+                    }
+                }
+                sysRec?.let { r ->
+                    while (true) {
+                        val n = r.read(raw, 0, raw.size, AudioRecord.READ_NON_BLOCKING)
+                        if (n <= 0) break
+                        sysRing.append(raw, n)
+                    }
+                }
+                val nowNs = System.nanoTime()
+                if (nowNs < nextTickNs) {
+                    val sleepMs = ((nextTickNs - nowNs) / 1_000_000L).coerceIn(1, 15)
+                    Thread.sleep(sleepMs)
+                    continue
+                }
+                micRing.drain(micChunk)
+                sysRing.drain(sysChunk)
                 val n = PcmMixer.mix(
-                    if (micRec != null) micBuf else null, nm, if (sysRec != null) sysBuf else null, ns,
+                    if (micRec != null) micChunk else null, if (micRec != null) CHUNK else 0,
+                    if (sysRec != null) sysChunk else null, if (sysRec != null) CHUNK else 0,
                     micGain, internalGain, mixed,
                 )
-                if (n <= 0) continue
-                val chunkUs = n * 1_000_000L / RATE
-                val nowUs = System.nanoTime() / 1000 - chunkUs
-                if (startUs < 0) startUs = nowUs
-                val expected = startUs + totalSamples * 1_000_000L / RATE
-                if (nowUs - expected > 200_000) startUs += nowUs - expected // re-anchor after an underrun
-                val pts = startUs + totalSamples * 1_000_000L / RATE
-                totalSamples += n
-                feed(enc, mixed, n, pts, 0)
-                drain(enc, info)
+                val ptsUs = startUs + totalSamples * 1_000_000L / RATE
+                feed(enc, mixed, n, ptsUs)
+                drain(enc, info, stopOnEos = false)
+                totalSamples += CHUNK
+                nextTickNs += CHUNK * 1_000_000L / RATE
+                if (nextTickNs < nowNs - 500_000_000L) { nextTickNs = nowNs; startUs = nowNs / 1_000_000L - totalSamples * 1_000_000L / RATE }
             }
-            // end of stream
-            val idx = enc.dequeueInputBuffer(20_000)
-            if (idx >= 0) enc.queueInputBuffer(idx, 0, 0, (System.nanoTime() / 1000), MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-            var guard = 0
-            while (guard++ < 50 && !drain(enc, info)) { /* wait for EOS */ }
+            // Clean end-of-stream and bounded drain.
+            val endPts = startUs + totalSamples * 1_000_000L / RATE
+            val deadline = System.nanoTime() + 3_000_000_000L
+            var queuedEos = false
+            while (!queuedEos && System.nanoTime() < deadline) {
+                val idx = enc.dequeueInputBuffer(20_000)
+                if (idx >= 0) { enc.queueInputBuffer(idx, 0, 0, endPts, MediaCodec.BUFFER_FLAG_END_OF_STREAM); queuedEos = true }
+            }
+            while (System.nanoTime() < deadline) { if (drain(enc, info, stopOnEos = true)) break }
         } catch (e: Exception) {
-            Log.e(TAG, "audio loop failed", e)
-            onFailure?.invoke(e.message ?: "audio failure")
+            if (running) {
+                failed = true
+                Log.e(TAG, "audio loop failed", e)
+            }
+        } finally {
+            runCatching { micRec?.stop() }
+            runCatching { sysRec?.stop() }
+            if (failed && running) onFailure?.invoke("audio pipeline stopped")
         }
     }
 
-    private fun feed(enc: MediaCodec, pcm: ShortArray, n: Int, ptsUs: Long, flags: Int) {
+    private fun feed(enc: MediaCodec, pcm: ShortArray, n: Int, ptsUs: Long) {
         val idx = enc.dequeueInputBuffer(20_000)
         if (idx < 0) return
         val buf = enc.getInputBuffer(idx) ?: return
         buf.clear()
-        buf.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(pcm, 0, n)
-        enc.queueInputBuffer(idx, 0, n * 2, ptsUs, flags)
+        buf.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(pcm, 0, minOf(n, buf.remaining() / 2))
+        enc.queueInputBuffer(idx, 0, n * 2, ptsUs, 0)
     }
 
-    /** Returns true when end of stream was reached. */
-    private fun drain(enc: MediaCodec, info: MediaCodec.BufferInfo): Boolean {
+    private fun drain(enc: MediaCodec, info: MediaCodec.BufferInfo, stopOnEos: Boolean): Boolean {
         while (true) {
             val idx = enc.dequeueOutputBuffer(info, 5_000)
             when {
@@ -146,12 +203,11 @@ class AudioCapture(private val projection: MediaProjection, private val plan: Au
                         if (out != null) {
                             out.position(info.offset); out.limit(info.offset + info.size)
                             val bytes = ByteArray(info.size).also { out.get(it) }
-                            val s = EncodedSample(EncodedSample.AUDIO, bytes, info.presentationTimeUs, true)
-                            sinks().forEach { it.onSample(s) }
+                            sinks().forEach { it.onSample(EncodedSample(EncodedSample.AUDIO, bytes, info.presentationTimeUs, true)) }
                         }
                     }
                     enc.releaseOutputBuffer(idx, false)
-                    if (eos) return true
+                    if (eos && stopOnEos) return true
                 }
             }
         }
@@ -160,6 +216,6 @@ class AudioCapture(private val projection: MediaProjection, private val plan: Au
     private companion object {
         const val TAG = "AudioCapture"
         const val RATE = 44_100
-        const val CHUNK = 2048
+        const val CHUNK = 882 // exactly 20 ms at 44.1 kHz
     }
 }

@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
@@ -11,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -24,7 +26,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SdStorage
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -36,6 +42,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -46,11 +53,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
@@ -61,6 +70,7 @@ import com.clipforge.core.data.AppGraph
 import com.clipforge.core.data.GalleryExporter
 import com.clipforge.core.data.formatBytes
 import com.clipforge.core.data.formatDuration
+import com.clipforge.core.ui.CfCard
 import com.clipforge.core.ui.ConfirmDialog
 import com.clipforge.core.ui.EmptyState
 import com.clipforge.core.ui.R
@@ -68,14 +78,22 @@ import java.io.File
 import java.text.DateFormat
 import java.util.Date
 
-/** Library tab: search + filter over recordings, exports and designs created by the app. */
 @Composable
-fun LibraryScreen(snackbar: SnackbarHostState, onEdit: ((File) -> Unit)? = null, vm: LibraryViewModel = viewModel()) {
+fun LibraryScreen(
+    snackbar: SnackbarHostState,
+    onEdit: ((File) -> Unit)? = null,
+    onVideoTool: ((String, File?) -> Unit)? = null,
+    onPlayInApp: ((File) -> Unit)? = null,
+    onHighlights: ((File) -> Unit)? = null,
+    onOpenProject: ((String) -> Unit)? = null,
+    vm: LibraryViewModel = viewModel(),
+) {
     val items by vm.items.collectAsStateWithLifecycle()
     val query by vm.query.collectAsStateWithLifecycle()
     val filter by vm.filter.collectAsStateWithLifecycle()
     val loading by vm.loading.collectAsStateWithLifecycle()
     val message by vm.message.collectAsStateWithLifecycle()
+    val storage by vm.storage.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var pendingDelete by remember { mutableStateOf<LibraryItem?>(null) }
     var pendingSave by remember { mutableStateOf<LibraryItem?>(null) }
@@ -121,7 +139,7 @@ fun LibraryScreen(snackbar: SnackbarHostState, onEdit: ((File) -> Unit)? = null,
             },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         )
-        LazyRow(contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(LibraryFilter.entries) { f ->
                 FilterChip(
                     selected = f == filter,
@@ -136,10 +154,22 @@ fun LibraryScreen(snackbar: SnackbarHostState, onEdit: ((File) -> Unit)? = null,
                                     LibraryFilter.DESIGNS -> R.string.library_filter_designs
                                 }
                             ),
-                            modifier = Modifier.padding(vertical = 10.dp),
+                            modifier = Modifier.padding(vertical = 8.dp),
                         )
                     },
                 )
+            }
+        }
+        if (onVideoTool != null) {
+            CfCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.SdStorage, null, tint = MaterialTheme.colorScheme.primary)
+                    Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                        Text(stringResource(R.string.library_storage_card, formatBytes(storage.totalAppBytes)), style = MaterialTheme.typography.labelLarge)
+                        Text(stringResource(R.string.home_storage_free, formatBytes(storage.freeBytes)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    TextButton(onClick = { onVideoTool("STORAGE", null) }) { Text(stringResource(R.string.library_tools_button)) }
+                }
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -150,14 +180,17 @@ fun LibraryScreen(snackbar: SnackbarHostState, onEdit: ((File) -> Unit)? = null,
                     stringResource(if (query.isBlank()) R.string.library_empty_title else R.string.library_no_results_title),
                     stringResource(if (query.isBlank()) R.string.library_empty_message else R.string.library_no_results_message),
                 )
-                else -> LazyColumn(contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                else -> LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(items, key = { it.file.absolutePath }) { item ->
                         LibraryRow(
                             item,
                             onOpen = { open(context, item.file) { vm.fail(it) } },
+                            onPlayInApp = if (onPlayInApp != null && item.isVideo) ({ onPlayInApp(item.file) }) else null,
                             onShare = { share(context, item.file) { vm.fail(it) } },
                             onSave = { pendingSave = item; vm.saveToGallery(item) },
                             onEdit = if (onEdit != null && item.isVideo) ({ onEdit(item.file) }) else null,
+                            onHighlights = if (onHighlights != null && item.isVideo && File(item.file.path + ".markers.json").isFile) ({ onHighlights(item.file) }) else null,
+                            onTool = if (onVideoTool != null && item.isVideo) ({ tool: String -> onVideoTool(tool, item.file) }) else null,
                             onDelete = { pendingDelete = item },
                         )
                     }
@@ -181,45 +214,52 @@ fun LibraryScreen(snackbar: SnackbarHostState, onEdit: ((File) -> Unit)? = null,
 private fun LibraryRow(
     item: LibraryItem,
     onOpen: () -> Unit,
+    onPlayInApp: (() -> Unit)?,
     onShare: () -> Unit,
     onSave: () -> Unit,
     onEdit: (() -> Unit)?,
+    onHighlights: (() -> Unit)?,
+    onTool: ((String) -> Unit)?,
     onDelete: () -> Unit,
 ) {
-    val info by produceState(ThumbInfo(null, 0), item.file) { value = ThumbnailLoader.load(item.file) }
+    val info by produceState(ThumbInfo(null, 0), item.file.absolutePath, item.modified) { value = ThumbnailLoader.load(item.file) }
     var menu by remember { mutableStateOf(false) }
     val date = remember(item.modified) { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(item.modified)) }
-    com.clipforge.core.ui.CfCard(Modifier.fillMaxWidth(), onClick = onOpen) {
+    CfCard(Modifier.fillMaxWidth(), onClick = onOpen) {
         Row(Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 Modifier.size(84.dp, 64.dp).clip(RoundedCornerShape(12.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center,
             ) {
                 info.bitmap?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                    ?: Icon(if (item.isAudio) Icons.Rounded.MusicNote else Icons.Rounded.Movie, null, tint = MaterialTheme.colorScheme.primary)
                 if (info.durationMs > 0) {
                     Text(
                         formatDuration(info.durationMs),
-                        Modifier.align(Alignment.BottomEnd).padding(3.dp).background(Color0, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp),
+                        Modifier.align(Alignment.BottomEnd).padding(3.dp).background(Color(0xAA000000), RoundedCornerShape(4.dp)).padding(horizontal = 4.dp),
                         style = MaterialTheme.typography.labelSmall,
-                        color = androidx.compose.ui.graphics.Color.White,
+                        color = Color.White,
                     )
                 }
             }
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text(item.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                Text(
-                    "${formatBytes(item.sizeBytes)} · $date",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Text(item.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${formatBytes(item.sizeBytes)} · $date", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Box {
                 IconButton(onClick = { menu = true }, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Rounded.MoreVert, stringResource(R.string.library_more))
                 }
                 DropdownMenu(menu, { menu = false }) {
+                    if (onPlayInApp != null) DropdownMenuItem(text = { Text(stringResource(R.string.library_play_app)) }, leadingIcon = { Icon(Icons.Rounded.PlayCircle, null) }, onClick = { menu = false; onPlayInApp() })
                     DropdownMenuItem(text = { Text(stringResource(R.string.library_open)) }, onClick = { menu = false; onOpen() })
                     if (onEdit != null) DropdownMenuItem(text = { Text(stringResource(R.string.library_edit)) }, onClick = { menu = false; onEdit() })
+                    if (onTool != null) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.library_video_tools)) }, onClick = { menu = false; onTool("STUDIO") })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.library_compress_short)) }, onClick = { menu = false; onTool("COMPRESS") })
+                        DropdownMenuItem(text = { Text(stringResource(R.string.library_gif_short)) }, onClick = { menu = false; onTool("GIF") })
+                    }
+                    if (onHighlights != null) DropdownMenuItem(text = { Text(stringResource(R.string.editor_highlights_button)) }, onClick = { menu = false; onHighlights() })
                     DropdownMenuItem(text = { Text(stringResource(R.string.library_share)) }, onClick = { menu = false; onShare() })
                     DropdownMenuItem(text = { Text(stringResource(R.string.library_save_gallery)) }, onClick = { menu = false; onSave() })
                     DropdownMenuItem(text = { Text(stringResource(R.string.action_delete)) }, onClick = { menu = false; onDelete() })
@@ -228,8 +268,6 @@ private fun LibraryRow(
         }
     }
 }
-
-private val Color0 = androidx.compose.ui.graphics.Color(0xAA000000)
 
 private fun uriFor(context: Context, file: File) = FileProvider.getUriForFile(context, AppGraph.fileProviderAuthority, file)
 

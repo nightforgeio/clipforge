@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Original ClipForge "forge frame + play spark" mark -->
+    <path android:fillColor="#FF5B3EE6" android:pathData="M24,12 L84,12 Q96,12 96,24 L96,84 Q96,96 84,96 L24,96 Q12,96 12,84 L12,24 Q12,12 24,12 Z" />
+    <path android:fillColor="#FF4330B8" android:pathData="M72,12 L84,12 Q96,12 96,24 L96,84 Q96,96 84,96 L72,96 Z" android:alpha="0.35" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M54,27 L76,37 L76,46 L68,46 L68,41.5 L54,35 L37,42 L37,66 L54,73 L68,66.5 L68,62 L76,62 L76,71 L54,81 L28,70 L28,38 Z" />
+    <path android:fillColor="#FFFFB347" android:pathData="M50,44 L70,54 L50,64 Z" />
+</vector>

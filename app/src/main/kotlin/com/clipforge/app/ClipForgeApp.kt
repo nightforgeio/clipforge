@@ -7,5 +7,6 @@ class ClipForgeApp : Application() {
     override fun onCreate() {
         super.onCreate()
         AppGraph.init(this)
+        SettingsViewModel.applyLanguage(AppGraph.settings.current.language)
     }
 }

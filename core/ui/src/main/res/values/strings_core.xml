@@ -66,7 +66,7 @@
     <string name="settings_permissions_desc">See what ClipForge can access and why</string>
     <string name="settings_guide">Show the welcome guide again</string>
     <string name="settings_privacy">Privacy</string>
-    <string name="settings_privacy_desc">ClipForge has no ads, no analytics, no accounts and does not request the internet permission. Your files never leave your phone unless you share them.</string>
+    <string name="settings_privacy_desc">ClipForge has no ads, no analytics, no accounts and does not request the INTERNET permission. Videos, camera facecam previews and exported files stay on your phone unless you explicitly share or save them to the gallery. Offline captions use Android’s on-device speech recognizer. External links (such as YouTube) open in another app with its own permissions.</string>
     <string name="settings_version">Version %1$s</string>
 
     <string name="permissions_title">Permissions</string>
@@ -92,4 +92,5 @@
     <string name="perm_boot_why">Lets ClipForge re-arm your calendar reminders after the phone restarts. It does nothing else at startup.</string>
     <string name="perm_internet_title">Internet: not requested</string>
     <string name="perm_internet_why">ClipForge does not have internet access, so nothing can be uploaded, tracked or shown as ads.</string>
+    <string name="hl_none_found">No highlight markers found in this recording. Mark highlights while recording, or add markers in the editor.</string>
 </resources>

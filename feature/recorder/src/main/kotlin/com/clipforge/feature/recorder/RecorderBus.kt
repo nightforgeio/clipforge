@@ -14,6 +14,7 @@ enum class Phase { IDLE, COUNTDOWN, RECORDING, PAUSED, STOPPING }
 enum class Warning {
     LOW_STORAGE, THERMAL_WARM, BITRATE_REDUCED, MIC_UNAVAILABLE, INTERNAL_AUDIO_UNAVAILABLE,
     NO_AUDIO_PERMISSION, NO_OVERLAY_PERMISSION, INTERNAL_AUDIO_NOT_SUPPORTED, FRAMES_DROPPED,
+    FACE_CAM_UNAVAILABLE, AUDIO_CAPTURE_STOPPED,
 }
 
 enum class Failure { LOW_STORAGE, PROJECTION_FAILED, ENCODER_FAILED, WRITE_FAILED, THERMAL_STOP, STORAGE_FULL_STOP, UNKNOWN }
@@ -29,6 +30,7 @@ data class RecorderUiState(
     val replayWindowSec: Int = 0,
     val planLabel: String = "",
     val warnings: Set<Warning> = emptySet(),
+    val controlsHidden: Boolean = false,
 )
 
 sealed interface RecorderEvent {

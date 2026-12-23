@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="storage_safe_clean">Safe cleanup</string>
+    <string name="storage_safe_clean_desc">Removes only unreferenced temporary title cards, freeze frames, voiceovers, caption buffers older than 6 hours and abandoned export temp files. Your recordings, projects and referenced media are never touched.</string>
+    <string name="storage_cleanable_count">Cleanable items: %1$d (%2$s)</string>
+    <string name="storage_clean_button">Clean temporary files</string>
+    <string name="storage_cleaned_result">Freed %1$s. Use Library to review or delete old videos manually.</string>
+    <string name="storage_delete_hint">Tip: to reclaim large amounts of space, open Library, sort/search your recordings and delete the videos you no longer need.</string>
+</resources>
