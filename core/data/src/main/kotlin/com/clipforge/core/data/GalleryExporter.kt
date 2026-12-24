@@ -23,11 +23,25 @@ sealed interface GalleryResult {
 
 /** Copies a private file into the public gallery (Movies/ClipForge or Pictures/ClipForge). */
 object GalleryExporter {
+    /** True on API 26–28 when the legacy write permission still has to be requested for public folders. */
+    fun needsLegacyPermission(context: Context): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.Q &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+
     fun mimeFor(file: File): String = when (file.extension.lowercase()) {
         "mp4" -> "video/mp4"
+        "mkv" -> "video/x-matroska"
+        "webm" -> "video/webm"
+        "3gp" -> "video/3gpp"
         "gif" -> "image/gif"
         "png" -> "image/png"
         "jpg", "jpeg" -> "image/jpeg"
+        "webp" -> "image/webp"
+        "m4a" -> "audio/mp4"
+        "mp3" -> "audio/mpeg"
+        "wav" -> "audio/wav"
+        "aac" -> "audio/aac"
+        "ogg" -> "audio/ogg"
         "srt" -> "application/x-subrip"
         else -> "application/octet-stream"
     }
@@ -37,12 +51,14 @@ object GalleryExporter {
         val mime = mimeFor(source)
         val isVideo = mime.startsWith("video/")
         val isImage = mime.startsWith("image/")
-        val folder = if (isVideo) Environment.DIRECTORY_MOVIES else if (isImage) Environment.DIRECTORY_PICTURES else Environment.DIRECTORY_DOWNLOADS
+        val isAudio = mime.startsWith("audio/")
+        val folder = if (isVideo) Environment.DIRECTORY_MOVIES else if (isImage) Environment.DIRECTORY_PICTURES else if (isAudio) Environment.DIRECTORY_MUSIC else Environment.DIRECTORY_DOWNLOADS
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val collection = when {
                     isVideo -> MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
                     isImage -> MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                    isAudio -> MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
                     else -> MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
                 }
                 val values = ContentValues().apply {

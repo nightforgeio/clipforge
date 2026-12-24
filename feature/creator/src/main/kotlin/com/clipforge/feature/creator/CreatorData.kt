@@ -22,10 +22,14 @@ import com.clipforge.feature.editor.EditorRepository
 import com.clipforge.feature.editor.Project
 import com.clipforge.feature.editor.TimelineOps
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -54,25 +58,67 @@ class CreatorViewModel(app: Application) : AndroidViewModel(app) {
     private val _error = MutableStateFlow(false)
     val saveError: StateFlow<Boolean> = _error.asStateFlow()
 
-    init { refresh() }
+    private var loadGeneration = 0L
+    private val writeMutex = Mutex()
+
+    init {
+        refresh()
+        viewModelScope.launch {
+            AppGraph.dataRevision.drop(1).collect { refresh() }
+        }
+    }
     fun clearError() { _error.value = false }
 
-    fun refresh() = viewModelScope.launch {
-        withContext(Dispatchers.IO) {
-            _notes.value = CreatorStores.notes.readAll().sortedByDescending { it.updatedAt }
-            _scripts.value = CreatorStores.scripts.readAll().sortedByDescending { it.updatedAt }
-            _checklists.value = CreatorStores.checklists.readAll().sortedByDescending { it.updatedAt }
-            _calendar.value = CreatorStores.calendar.readAll().sortedBy { it.dueAt }
-            _designs.value = CreatorStores.designs.readAll().sortedByDescending { it.updatedAt }
-            _projects.value = EditorRepository.list()
+    fun refresh() {
+        val gen = ++loadGeneration
+        viewModelScope.launch {
+            val data = withContext(Dispatchers.IO) {
+                AppGraph.withDataReadLock {
+                    val rev = AppGraph.dataRevision.value
+                    val loaded = listOf(
+                        CreatorStores.notes.readAll().sortedByDescending { it.updatedAt },
+                        CreatorStores.scripts.readAll().sortedByDescending { it.updatedAt },
+                        CreatorStores.checklists.readAll().sortedByDescending { it.updatedAt },
+                        CreatorStores.calendar.readAll().sortedBy { it.dueAt },
+                        CreatorStores.designs.readAll().sortedByDescending { it.updatedAt },
+                        EditorRepository.list(),
+                    )
+                    rev to loaded
+                }
+            }
+            if (gen != loadGeneration || data.first != AppGraph.dataRevision.value) return@launch
+            val loaded = data.second
+            _notes.value = loaded[0] as List<IdeaNote>
+            _scripts.value = loaded[1] as List<ScriptDoc>
+            _checklists.value = loaded[2] as List<ChecklistDoc>
+            _calendar.value = loaded[3] as List<CalendarItem>
+            _designs.value = loaded[4] as List<Design>
+            _projects.value = loaded[5] as List<Project>
         }
     }
 
-    private fun <T> io(store: JsonFileStore<T>, id: String, value: T?, after: (() -> Unit)? = null) = viewModelScope.launch {
-        withContext(Dispatchers.IO) {
-            try { if (value == null) store.delete(id) else store.write(id, value); after?.invoke() } catch (e: Exception) { _error.value = true }
+    /** Runs after [save] completes and before UI navigation that reads the saved object back from disk. */
+    private fun <T> io(store: JsonFileStore<T>, id: String, value: T?, after: (() -> Unit)? = null): Job {
+        val rev = AppGraph.dataRevision.value
+        return viewModelScope.launch {
+            writeMutex.withLock {
+                var failed = false
+                val applied = withContext(Dispatchers.IO) {
+                    try {
+                        AppGraph.withDataWrite(rev) {
+                            if (value == null) store.delete(id) else store.write(id, value)
+                            after?.invoke()
+                            true
+                        } ?: false
+                    } catch (e: Exception) {
+                        failed = true
+                        false
+                    }
+                }
+                if (failed) _error.value = true
+                if (applied) refresh()
+            }
         }
-        refresh()
     }
 
     fun saveNote(n: IdeaNote) = io(CreatorStores.notes, n.id, n.copy(updatedAt = System.currentTimeMillis()))
@@ -80,6 +126,13 @@ class CreatorViewModel(app: Application) : AndroidViewModel(app) {
     fun saveScript(s: ScriptDoc) = io(CreatorStores.scripts, s.id, s.copy(updatedAt = System.currentTimeMillis()))
     fun deleteScript(id: String) = io(CreatorStores.scripts, id, null)
     fun saveChecklist(c: ChecklistDoc) = io(CreatorStores.checklists, c.id, c.copy(updatedAt = System.currentTimeMillis()))
+    /** Optimistically applies a checklist mutation so rapid consecutive taps compose instead of overwriting each other. */
+    fun mutateChecklist(id: String, transform: (ChecklistDoc) -> ChecklistDoc) {
+        val cur = _checklists.value.firstOrNull { it.id == id } ?: return
+        val next = transform(cur).copy(updatedAt = System.currentTimeMillis())
+        _checklists.value = _checklists.value.map { if (it.id == id) next else it }.sortedByDescending { it.updatedAt }
+        io(CreatorStores.checklists, next.id, next)
+    }
     fun deleteChecklist(id: String) = io(CreatorStores.checklists, id, null)
     fun saveDesign(d: Design) = io(CreatorStores.designs, d.id, d.copy(updatedAt = System.currentTimeMillis()))
     fun deleteDesign(id: String) = io(CreatorStores.designs, id, null)
@@ -89,22 +142,26 @@ class CreatorViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Renders an intro/outro title card and adds it to a project (new or existing). Returns the project id. */
     fun buildIntro(design: Design, seconds: Int, aspect: AspectMode, targetProject: Project?, asOutro: Boolean, onDone: (String?) -> Unit) {
+        val rev = AppGraph.dataRevision.value
         viewModelScope.launch {
+            var card: File? = null
             val id = withContext(Dispatchers.IO) {
                 try {
                     val bmp = DesignRenderer.render(design, design.width) { u, px -> DesignRenderer.loadBitmap(getApplication(), u, px) }
-                    val f = File(AppGraph.draftsMediaDir, "titlecard_${design.id}_${System.currentTimeMillis()}.png")
-                    f.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
-                    val ms = seconds * 1000L
-                    val clip = Clip(uri = Uri.fromFile(f).toString(), isImage = true, sourceDurationMs = ms, outMs = ms, width = bmp.width, height = bmp.height, fadeInMs = 500, fadeOutMs = 500)
-                    val project = when {
-                        targetProject == null -> Project(name = design.name, clips = listOf(clip), aspect = aspect)
-                        asOutro -> TimelineOps.append(targetProject, listOf(clip))
-                        else -> TimelineOps.prepend(targetProject, clip)
-                    }
-                    EditorRepository.save(project)
-                    project.id
-                } catch (e: Exception) { null }
+                    try {
+                        val f = File(AppGraph.draftsMediaDir, "titlecard_${design.id}_${System.currentTimeMillis()}_${com.clipforge.feature.editor.newId().take(4)}.png")
+                        card = f
+                        f.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                        val ms = seconds * 1000L
+                        val clip = Clip(uri = Uri.fromFile(f).toString(), isImage = true, sourceDurationMs = ms, outMs = ms, width = bmp.width, height = bmp.height, fadeInMs = 500, fadeOutMs = 500)
+                        val project = when {
+                            targetProject == null -> Project(name = design.name, clips = listOf(clip), aspect = aspect)
+                            asOutro -> TimelineOps.append(targetProject, listOf(clip))
+                            else -> TimelineOps.prepend(targetProject, clip)
+                        }
+                        if (EditorRepository.save(project, rev)) { card = null; project.id } else null
+                    } finally { runCatching { bmp.recycle() } }
+                } catch (e: Exception) { null } finally { card?.delete() }
             }
             onDone(id)
         }

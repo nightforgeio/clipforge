@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.*
@@ -58,11 +59,14 @@ import com.clipforge.feature.editor.AspectMode
 import com.clipforge.feature.editor.History
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -87,13 +91,36 @@ private enum class CreatorTool(val title: Int, val desc: Int, val icon: ImageVec
 /** Create tab. Sub-screens are plain state (no extra NavHost) so Back returns to this grid. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun CreatorHub(snackbar: SnackbarHostState, onOpenProject: (String) -> Unit, vm: CreatorViewModel = viewModel()) {
+fun CreatorHub(snackbar: SnackbarHostState, onOpenProject: (String) -> Unit, initialVideoTool: String? = null, onConsumeInitialTool: () -> Unit = {}, vm: CreatorViewModel = viewModel()) {
     var screen by rememberSaveable { mutableStateOf("hub") }
     var arg by rememberSaveable { mutableStateOf("") }
-    BackHandler(enabled = screen != "hub") { screen = if (screen.startsWith("design:")) "tool:" + (CreatorStores.designs.read(arg)?.kind?.name ?: "THUMBNAIL") else "hub"; if (screen == "hub") arg = "" }
+    var designKind by rememberSaveable { mutableStateOf(DesignKind.THUMBNAIL.name) }
+    var videoToolSeed by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(initialVideoTool) {
+        if (!initialVideoTool.isNullOrBlank()) {
+            screen = "VIDEO_TOOLS"
+            videoToolSeed = initialVideoTool
+            onConsumeInitialTool()
+        }
+    }
+    BackHandler(enabled = screen != "hub") {
+        screen = if (screen.startsWith("design:")) "tool:$designKind" else "hub"
+        if (screen == "hub") arg = ""
+    }
     when {
+        screen == "VIDEO_TOOLS" -> VideoToolsHub(videoToolSeed, snackbar, onOpenProject, onBack = { screen = "hub"; videoToolSeed = null })
         screen == "hub" -> Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp)) {
             Text(stringResource(R.string.ct_intro_line), Modifier.padding(4.dp), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            CfCard(Modifier.fillMaxWidth().padding(bottom = 12.dp), onClick = { videoToolSeed = null; screen = "VIDEO_TOOLS" }) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.MovieCreation, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(34.dp))
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        Text(stringResource(R.string.vt_studio_title), style = MaterialTheme.typography.titleMedium)
+                        Text(stringResource(R.string.vt_studio_desc), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Icon(Icons.AutoMirrored.Rounded.ArrowForward, null)
+                }
+            }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), maxItemsInEachRow = 2) {
                 CreatorTool.entries.forEach { t ->
                     CfCard(Modifier.weight(1f).defaultMinSize(minHeight = 132.dp), onClick = {
@@ -110,9 +137,9 @@ fun CreatorHub(snackbar: SnackbarHostState, onOpenProject: (String) -> Unit, vm:
         }
         screen.startsWith("tool:") -> {
             val kind = DesignKind.valueOf(screen.removePrefix("tool:"))
-            DesignListScreen(kind, vm, onBack = { screen = "hub" }, onOpen = { id -> arg = id; screen = "design:$id" })
+            DesignListScreen(kind, vm, onBack = { screen = "hub" }, onOpen = { id -> arg = id; designKind = kind.name; screen = "design:$id" })
         }
-        screen.startsWith("design:") -> DesignEditorScreen(screen.removePrefix("design:"), snackbar, onBack = { screen = "tool:" + (CreatorStores.designs.read(arg)?.kind?.name ?: "THUMBNAIL") })
+        screen.startsWith("design:") -> DesignEditorScreen(screen.removePrefix("design:"), snackbar, onBack = { screen = "tool:$designKind" })
         screen == CreatorTool.INTRO.name -> IntroScreen(vm, onBack = { screen = "hub" }, onOpenProject = onOpenProject)
         screen == CreatorTool.SAFE.name -> SafeAreaScreen(onBack = { screen = "hub" })
         screen == CreatorTool.NOTES.name -> NotesScreen(vm, onBack = { screen = "hub" })
@@ -148,6 +175,7 @@ private fun DesignListScreen(kind: DesignKind, vm: CreatorViewModel, onBack: () 
     val designs by vm.designs.collectAsStateWithLifecycle()
     var deleting by remember { mutableStateOf<Design?>(null) }
     var currentKind by remember { mutableStateOf(kind) }
+    val scope = rememberCoroutineScope()
     val sampleTitle = stringResource(R.string.design_sample_title)
     val sampleSub = stringResource(R.string.design_sample_subtitle)
     val newName = stringResource(R.string.design_new_name)
@@ -165,14 +193,15 @@ private fun DesignListScreen(kind: DesignKind, vm: CreatorViewModel, onBack: () 
                 val bmp by produceState<Bitmap?>(null, id) { value = withContext(Dispatchers.Default) { DesignRenderer.render(sample, 360) { _, _ -> null } } }
                 Column(Modifier.width(180.dp).clip(RoundedCornerShape(12.dp)).clickable {
                     val d = DesignTemplates.build(id, newName, sampleTitle, sampleSub)
-                    vm.saveDesign(d); onOpen(d.id)
+                    // Wait for persistence before opening so the editor's one-shot disk read cannot race the write.
+                    scope.launch { vm.saveDesign(d).join(); onOpen(d.id) }
                 }.background(MaterialTheme.colorScheme.surfaceContainer).padding(8.dp)) {
                     bmp?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxWidth().aspectRatio(sample.width.toFloat() / sample.height).clip(RoundedCornerShape(8.dp))) }
                     Text(stringResource(TEMPLATE_NAMES.getValue(id)), Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelLarge)
                 }
             }
         }
-        val mine = designs.filter { it.kind == currentKind || (kind == DesignKind.THUMBNAIL && it.kind == DesignKind.THUMBNAIL) || it.kind == kind }
+        val mine = designs.filter { it.kind == currentKind }
         SectionHeader(stringResource(R.string.design_mine))
         if (mine.isEmpty()) Text(stringResource(R.string.design_none_yet), Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         mine.forEach { d ->
@@ -202,48 +231,99 @@ class DesignEditorViewModel(app: Application, private val id: String) : AndroidV
     val canUndo: StateFlow<Boolean> = _undo.asStateFlow()
     private val _redo = MutableStateFlow(false)
     val canRedo: StateFlow<Boolean> = _redo.asStateFlow()
+    private val _loadFailed = MutableStateFlow(false)
+    val loadFailed: StateFlow<Boolean> = _loadFailed.asStateFlow()
+    private var dataRevision = AppGraph.dataRevision.value
+    private var exportJob: Job? = null
 
     @OptIn(FlowPreview::class)
     private fun autosave() = viewModelScope.launch {
-        _design.filterNotNull().debounce(700).collect { d -> withContext(Dispatchers.IO) { runCatching { CreatorStores.designs.write(d.id, d.copy(updatedAt = System.currentTimeMillis())) } } }
+        _design.filterNotNull().map { it to dataRevision }.debounce(700).collect { (d, rev) ->
+            if (rev != dataRevision || rev != AppGraph.dataRevision.value) return@collect
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    AppGraph.withDataWrite(rev) {
+                        CreatorStores.designs.write(d.id, d.copy(updatedAt = System.currentTimeMillis()))
+                        true
+                    }
+                }
+            }
+        }
+    }
+
+    private suspend fun loadFromDisk() {
+        val (rev, d) = withContext(Dispatchers.IO) {
+            AppGraph.withDataReadLock {
+                AppGraph.dataRevision.value to runCatching { CreatorStores.designs.read(id) }.getOrNull()
+            }
+        }
+        if (rev != AppGraph.dataRevision.value) return
+        if (d == null) {
+            history = null
+            _design.value = null
+            _loadFailed.value = true
+        } else {
+            history = History(d)
+            _loadFailed.value = false
+            _design.value = d
+        }
+        dataRevision = rev
+        _undo.value = false
+        _redo.value = false
     }
 
     init {
+        viewModelScope.launch { loadFromDisk() }
         viewModelScope.launch {
-            val d = withContext(Dispatchers.IO) { CreatorStores.designs.read(id) }
-            if (d != null) { history = History(d); _design.value = d }
+            AppGraph.dataRevision.drop(1).collect {
+                exportJob?.cancel(); exportJob = null
+                loadFromDisk()
+            }
         }
         autosave()
     }
 
     fun select(layerId: String?) { _selected.value = layerId }
     fun edit(key: String? = null, f: (Design) -> Design) {
+        if (dataRevision != AppGraph.dataRevision.value) return
         val h = history ?: return
         val n = f(h.current)
         val now = System.currentTimeMillis()
         if (key != null && key == lastKey && now - lastAt < 1200) h.replace(n) else h.push(n)
         lastKey = key; lastAt = now; publish()
     }
-    fun undo() { history?.undo(); lastKey = null; publish() }
-    fun redo() { history?.redo(); lastKey = null; publish() }
+    fun undo() { if (dataRevision != AppGraph.dataRevision.value) return; history?.undo(); lastKey = null; publish() }
+    fun redo() { if (dataRevision != AppGraph.dataRevision.value) return; history?.redo(); lastKey = null; publish() }
     private fun publish() { val h = history ?: return; _design.value = h.current; _undo.value = h.canUndo; _redo.value = h.canRedo }
 
     fun exportPng(onDone: (File?) -> Unit) {
         val d = _design.value ?: return
-        viewModelScope.launch {
+        val rev = dataRevision
+        if (rev != AppGraph.dataRevision.value) return
+        exportJob?.cancel()
+        exportJob = viewModelScope.launch {
             val f = withContext(Dispatchers.IO) {
                 try {
                     val bmp = DesignRenderer.render(d, d.width) { u, px -> DesignRenderer.loadBitmap(getApplication(), u, px) }
                     val safe = d.name.replace(Regex("[^A-Za-z0-9._-]+"), "_").trim('_').ifEmpty { "design" }
-                    File(AppGraph.designsDir, "${safe}_${SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())}.png").also { out -> out.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+                    val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
+                    var out = File(AppGraph.designsDir, "${safe}_${stamp}.png")
+                    var n = 2
+                    while (out.exists()) out = File(AppGraph.designsDir, "${safe}_${stamp}_${n++}.png")
+                    out.outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                    out
                 } catch (e: Exception) { null }
             }
-            onDone(f)
+            if (rev == dataRevision && rev == AppGraph.dataRevision.value) onDone(f) else f?.delete()
         }
     }
 
     override fun onCleared() {
-        _design.value?.let { d -> AppGraph.appScope.launch(Dispatchers.IO) { runCatching { CreatorStores.designs.write(d.id, d.copy(updatedAt = System.currentTimeMillis())) } } }
+        val rev = dataRevision
+        // Only flush when the loaded design still belongs to the current data revision (not mid-restore).
+        if (rev == AppGraph.dataRevision.value) {
+            _design.value?.let { d -> AppGraph.appScope.launch(Dispatchers.IO) { runCatching { AppGraph.withDataWrite(rev) { CreatorStores.designs.write(d.id, d.copy(updatedAt = System.currentTimeMillis())) } } } }
+        }
         super.onCleared()
     }
 }
@@ -260,6 +340,7 @@ private fun DesignEditorScreen(id: String, snackbar: SnackbarHostState, onBack: 
     val context = LocalContext.current
     val vm: DesignEditorViewModel = viewModel(key = "design-$id", factory = viewModelFactory { initializer { DesignEditorViewModel(context.applicationContext as Application, id) } })
     val design by vm.design.collectAsStateWithLifecycle()
+    val loadFailed by vm.loadFailed.collectAsStateWithLifecycle()
     val selectedId by vm.selected.collectAsStateWithLifecycle()
     val canUndo by vm.canUndo.collectAsStateWithLifecycle()
     val canRedo by vm.canRedo.collectAsStateWithLifecycle()
@@ -268,8 +349,13 @@ private fun DesignEditorScreen(id: String, snackbar: SnackbarHostState, onBack: 
     var showSafe by remember { mutableStateOf(true) }
     var addingText by remember { mutableStateOf(false) }
     var editingText by remember { mutableStateOf(false) }
-    val cache = remember { HashMap<String, Bitmap?>() }
-    val loader: (String, Int) -> Bitmap? = remember { { u, px -> cache.getOrPut("$u@$px") { DesignRenderer.loadBitmap(context, u, px) } } }
+    val cache = remember { android.util.LruCache<String, Bitmap>(16) }
+    val loader: (String, Int) -> Bitmap? = remember {
+        { u, px ->
+            val key = "$u@$px"
+            cache.get(key) ?: DesignRenderer.loadBitmap(context, u, px)?.also { cache.put(key, it) }
+        }
+    }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u: Uri? ->
         if (u != null) {
             try { context.contentResolver.takePersistableUriPermission(u, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
@@ -277,10 +363,16 @@ private fun DesignEditorScreen(id: String, snackbar: SnackbarHostState, onBack: 
             vm.edit { DesignOps.add(it, l) }; vm.select(l.id)
         }
     }
-    val savedText = stringResource(R.string.design_exported)
+    val savedText = stringResource(R.string.design_saved_library)
     val failedText = stringResource(R.string.design_export_failed)
 
-    if (d == null) { Box(Modifier.fillMaxWidth().height(200.dp), Alignment.Center) { CircularProgressIndicator() }; return }
+    if (d == null) {
+        if (loadFailed) Column {
+            SubHeader(stringResource(R.string.ct_thumbnail), onBack)
+            Text(stringResource(R.string.design_load_failed), Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge)
+        } else Box(Modifier.fillMaxWidth().height(200.dp), Alignment.Center) { CircularProgressIndicator() }
+        return
+    }
     val bmp by produceState<Bitmap?>(null, d) { value = withContext(Dispatchers.Default) { DesignRenderer.render(d, 1000, loader) } }
     val sel = d.layers.firstOrNull { it.id == selectedId }
     var box by remember { mutableStateOf(IntSize.Zero) }

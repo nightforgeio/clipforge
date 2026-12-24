@@ -16,6 +16,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.clipforge.feature.recorder.Phase
+import com.clipforge.feature.recorder.RecorderBus
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -52,10 +55,14 @@ class SettingsViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun restoreFrom(uri: Uri) = runIo {
+        if (RecorderBus.state.value.phase != Phase.IDLE) throw IOException("Stop the active recording before restoring a backup")
         val resolver = getApplication<Application>().contentResolver
-        val input = resolver.openInputStream(uri) ?: throw java.io.IOException("Cannot open backup file")
-        val n = input.use { BackupManager.restore(it, AppGraph.dataDir) }
-        AppGraph.settings.reload()
+        val input = resolver.openInputStream(uri) ?: throw IOException("Cannot open backup file")
+        val n = input.use {
+            AppGraph.settings.withPersistencePaused {
+                AppGraph.withDataRestore { BackupManager.restore(it, AppGraph.dataDir) }
+            }
+        }
         withContext(Dispatchers.Main) { applyLanguage(AppGraph.settings.current.language) }
         SettingsMessage.RestoreDone(n)
     }

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cal_lead_15">15 मिनट</string>
+    <string name="cal_lead_60">1 घंटा</string>
+    <string name="cal_lead_1440">1 दिन</string>
+    <string name="design_saved_library">Library में इस नाम से सहेजा गया</string>
+    <string name="design_load_failed">यह डिज़ाइन लोड नहीं हो सका। वापस जाकर फिर कोशिश करें।</string>
+</resources>

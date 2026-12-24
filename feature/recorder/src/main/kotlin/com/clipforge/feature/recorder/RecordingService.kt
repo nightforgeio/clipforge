@@ -16,6 +16,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
+import kotlinx.coroutines.CoroutineStart
 import android.util.Log
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -57,19 +58,30 @@ class RecordingService : Service(), OverlayController.Callbacks, ScreenRecorderE
     private var thermalListener: PowerManager.OnThermalStatusChangedListener? = null
     private var replayOnly = false
     private var stopping = false
+    private val replaySaving = java.util.concurrent.atomic.AtomicBoolean(false)
     private var settings = RecorderSettings()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
-            ACTION_START -> begin(intent)
+        val action = intent?.action
+        if (action == ACTION_START) {
+            begin(intent)
+            return START_NOT_STICKY
+        }
+        if (session == null) {
+            // Stray pause/stop/marker actions with no active session must not leave an empty service alive.
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        when (action) {
             ACTION_PAUSE -> pause()
             ACTION_RESUME -> resume()
             ACTION_STOP -> stopSession(null)
             ACTION_MARKER -> onMarker()
             ACTION_SAVE_REPLAY -> onSaveReplay()
-            else -> if (session == null) stopSelf()
+            ACTION_HIDE_CONTROLS -> setControlsHidden(true)
+            ACTION_SHOW_CONTROLS -> setControlsHidden(false)
         }
         return START_NOT_STICKY
     }
@@ -91,13 +103,17 @@ class RecordingService : Service(), OverlayController.Callbacks, ScreenRecorderE
         try {
             var type = if (Build.VERSION.SDK_INT >= 29) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0
             if (Build.VERSION.SDK_INT >= 30 && micGranted && (settings.micEnabled || settings.internalAudioEnabled)) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            val camGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+            if (Build.VERSION.SDK_INT >= 30 && settings.facecamEnabled && camGranted) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
             ServiceCompat.startForeground(this, RecorderNotifications.ID_RECORDING, notification(), type)
         } catch (e: Exception) {
             Log.e(TAG, "startForeground failed", e)
             fail(Failure.UNKNOWN, e.message)
             return
         }
-        session = scope.launch { runSession(resultCode, data, micGranted) }
+        val job = scope.launch(start = CoroutineStart.LAZY) { runSession(resultCode, data, micGranted) }
+        session = job
+        job.start()
     }
 
     private fun replayWindow() = if (replayOnly) settings.replaySec.coerceAtLeast(30) else settings.replaySec
@@ -108,9 +124,12 @@ class RecordingService : Service(), OverlayController.Callbacks, ScreenRecorderE
         if (!replayOnly && !StoragePolicy.canStart(StoragePolicy.freeBytes(AppGraph.recordingsDir))) { fail(Failure.LOW_STORAGE); return }
 
         val canOverlay = Settings.canDrawOverlays(this)
-        if (canOverlay) overlay = OverlayController(this, this)
+        if (canOverlay) overlay = OverlayController(this, this, s.overlayPrivacy, s.autoFadeSec.coerceIn(0, 60) * 1_000L)
         else if (s.floatingButton || s.watermarkEnabled) setWarning(Warning.NO_OVERLAY_PERMISSION, true)
         if ((s.micEnabled || s.internalAudioEnabled) && !micGranted) setWarning(Warning.NO_AUDIO_PERMISSION, true)
+        val camGranted = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        if (s.facecamEnabled && (!camGranted || !canOverlay)) setWarning(Warning.FACE_CAM_UNAVAILABLE, true)
+        if (s.facecamEnabled && canOverlay && camGranted) overlay?.showFacecam(s.facecamSize, s.facecamFront)
 
         var n = s.countdownSec
         while (n > 0) {
@@ -127,7 +146,8 @@ class RecordingService : Service(), OverlayController.Callbacks, ScreenRecorderE
         val eng = engine ?: return
 
         val canPause = !replayOnly
-        if (s.floatingButton) overlay?.showBubble(replay != null, canPause)
+        if (s.floatingButton && !RecorderBus.state.value.controlsHidden) overlay?.showBubble(replay != null, canPause)
+        overlay?.setPaused(false)
         if (s.watermarkEnabled) overlay?.showWatermark(s.watermarkText.ifBlank { getString(R.string.app_watermark_default) })
         registerThermal()
         RecorderBus.update { it.copy(phase = Phase.RECORDING, countdown = 0, planLabel = planLabel(eng.actualPlan)) }
@@ -136,7 +156,10 @@ class RecordingService : Service(), OverlayController.Callbacks, ScreenRecorderE
     }
 
     /** Returns null on success or the failure to report. Runs off the main thread. */
-    private fun setupEngine(resultCode: Int, data: Intent, micGranted: Boolean): Pair<Failure, String?>? {
+    private fun setupEngine(resultCode: Int, data: Intent, micGranted: Boolean): Pair<Failure, String?>? =
+        RecordingRecovery.duringSession { setupEngineLocked(resultCode, data, micGranted) }
+
+    private fun setupEngineLocked(resultCode: Int, data: Intent, micGranted: Boolean): Pair<Failure, String?>? {
         val s = settings
         try {
             val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
@@ -148,29 +171,32 @@ class RecordingService : Service(), OverlayController.Callbacks, ScreenRecorderE
             if (s.internalAudioEnabled && !wantInternal) setWarning(Warning.INTERNAL_AUDIO_NOT_SUPPORTED, true)
             val audioPlan = AudioPlan(
                 mic = s.micEnabled && micGranted, internal = wantInternal && micGranted,
-                micGain = s.micVolumePct / 100f, internalGain = s.internalVolumePct / 100f,
+                micGain = s.micVolumePct / 100f, internalGain = s.internalVolumePct / 100f, noiseSuppression = s.noiseReduction,
             )
             val eng = ScreenRecorderEngine(proj, plan, audioPlan, clock, this)
+            // Publish before prepare/start so the catch below can always release partially acquired resources.
+            engine = eng
             val prep = eng.prepare()
             if (audioPlan.mic && !prep.mic) setWarning(Warning.MIC_UNAVAILABLE, true)
             if (audioPlan.internal && !prep.internal) setWarning(Warning.INTERNAL_AUDIO_UNAVAILABLE, true)
 
             if (!replayOnly) {
-                val base = "ClipForge_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+                val base = "ClipForge_" + SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
                 val w = SegmentWriter(
                     AppGraph.recordingsDir, base, clock, s.autoSplitMinutes, prep.any,
                     onDropPressure = { onDropPressure() }, onError = { msg -> main.post { stopSession(Failure.WRITE_FAILED, msg) } },
                 )
-                eng.addSink(w); w.begin(); writer = w
+                writer = w
+                eng.addSink(w); w.begin()
             }
             if (replayWindow() > 0) { replay = ReplayRecorder(replayWindow()).also { eng.addSink(it) } }
             eng.start()
-            engine = eng
             return null
         } catch (e: Exception) {
             Log.e(TAG, "engine setup failed", e)
-            writer?.finish(); writer = null
-            engine?.stop(); engine = null
+            runCatching { writer?.finish() }; writer = null
+            runCatching { engine?.stop() }; engine = null
+            replay = null
             return (if (e is SecurityException) Failure.PROJECTION_FAILED else Failure.ENCODER_FAILED) to e.message
         }
     }
@@ -194,6 +220,12 @@ class RecordingService : Service(), OverlayController.Callbacks, ScreenRecorderE
                 }
                 if (dropped > 0) setWarning(Warning.FRAMES_DROPPED, true)
                 if (tick % 20 == 0 && !replayOnly) checkStorage()
+                if (tick % 20 == 0) WidgetUpdater.update(this@RecordingService)
+                val autoStopMs = settings.autoStopMinutes.toLong() * 60_000L
+                if (!replayOnly && autoStopMs > 0L && clock.recordedElapsedUs() / 1000 >= autoStopMs) {
+                    stopSession(null)
+                    break
+                }
             }
         }
     }
@@ -259,11 +291,29 @@ class RecordingService : Service(), OverlayController.Callbacks, ScreenRecorderE
         refreshNotification()
     }
 
+    override fun onHideControls() { setControlsHidden(true) }
+    override fun onFacecamFailure() { main.post { setWarning(Warning.FACE_CAM_UNAVAILABLE, true) } }
+
+    private fun setControlsHidden(hidden: Boolean) {
+        if (hidden) overlay?.hideBubble()
+        else if (settings.floatingButton) {
+            val overlayNow = overlay
+            if (overlayNow != null && RecorderBus.state.value.phase in listOf(Phase.RECORDING, Phase.PAUSED)) {
+                overlayNow.showBubble(replay != null, !replayOnly)
+                overlayNow.setPaused(RecorderBus.state.value.phase == Phase.PAUSED)
+            }
+        }
+        RecorderBus.update { it.copy(controlsHidden = hidden) }
+        refreshNotification()
+    }
+
     override fun onSaveReplay() {
         val r = replay ?: return
+        if (!replaySaving.compareAndSet(false, true)) return
         scope.launch(Dispatchers.IO) {
-            val f = File(AppGraph.recordingsDir, "ClipForge_replay_" + SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date()) + ".mp4")
+            val f = uniqueReplayFile()
             val ok = try { r.saveTo(f) } catch (e: Exception) { Log.e(TAG, "replay save failed", e); f.delete(); false }
+            replaySaving.set(false)
             if (ok) {
                 RecorderBus.emit(RecorderEvent.ReplaySaved(f))
                 RecorderNotifications.result(this@RecordingService, getString(R.string.notif_replay_saved), f.name)
@@ -274,16 +324,33 @@ class RecordingService : Service(), OverlayController.Callbacks, ScreenRecorderE
         }
     }
 
+    private fun uniqueReplayFile(): File {
+        val dir = AppGraph.recordingsDir
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date())
+        var f = File(dir, "ClipForge_replay_$stamp.mp4")
+        var n = 2
+        while (f.exists()) f = File(dir, "ClipForge_replay_${stamp}_${n++}.mp4")
+        return f
+    }
+
     /* ---------------- engine callbacks ---------------- */
 
     override fun onFatalError(failure: Failure, detail: String?) { main.post { stopSession(failure, detail) } }
     override fun onProjectionStopped() { main.post { stopSession(null) } }
+    override fun onAudioFailure() { main.post { setWarning(Warning.AUDIO_CAPTURE_STOPPED, true) } }
 
     /* ---------------- stop ---------------- */
 
     private fun fail(failure: Failure, detail: String? = null) {
         RecorderBus.emit(RecorderEvent.Failed(failure, detail))
-        teardown(emptyList())
+        // Clean partial engine/writer state as well (previously only bus state was cleared).
+        scope.launch {
+            val partial = withContext(Dispatchers.IO) {
+                runCatching { engine?.stop() }
+                writer?.finish().orEmpty()
+            }
+            teardown(partial)
+        }
     }
 
     private fun stopSession(failure: Failure?, detail: String? = null) {
@@ -312,15 +379,20 @@ class RecordingService : Service(), OverlayController.Callbacks, ScreenRecorderE
 
     private fun teardown(@Suppress("UNUSED_PARAMETER") files: List<File>) {
         ticker?.cancel()
-        thermalListener?.let { l -> if (Build.VERSION.SDK_INT >= 29) (getSystemService(Context.POWER_SERVICE) as PowerManager).removeThermalStatusListener(l) }
-        thermalListener = null
+        unregisterThermal()
         overlay?.release(); overlay = null
         runCatching { projection?.stop() }
         projection = null; engine = null; writer = null; replay = null; session = null
         RecorderBus.reset()
+        runCatching { WidgetUpdater.update(this, force = true) }
         stopping = false
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
+    }
+
+    private fun unregisterThermal() {
+        thermalListener?.let { l -> if (Build.VERSION.SDK_INT >= 29) runCatching { (getSystemService(Context.POWER_SERVICE) as PowerManager).removeThermalStatusListener(l) } }
+        thermalListener = null
     }
 
     /* ---------------- notification ---------------- */
@@ -329,15 +401,28 @@ class RecordingService : Service(), OverlayController.Callbacks, ScreenRecorderE
         RecorderNotifications.recording(this, RecorderBus.state.value, !replayOnly, replay != null)
 
     private fun refreshNotification() {
+        runCatching { WidgetUpdater.update(this) }
         try {
             (getSystemService(Context.NOTIFICATION_SERVICE) as android.app.NotificationManager).notify(RecorderNotifications.ID_RECORDING, notification())
         } catch (_: SecurityException) { /* notifications blocked: recording continues */ }
     }
 
     override fun onDestroy() {
-        runCatching { engine?.stop() }
-        runCatching { writer?.finish() }
-        overlay?.release()
+        ticker?.cancel()
+        val e = engine; val w = writer; val proj = projection
+        engine = null; writer = null; replay = null; projection = null; session = null
+        overlay?.release(); overlay = null
+        unregisterThermal()
+        // Codec stop / muxer finish join worker threads; never block the main thread in onDestroy.
+        if (e != null || w != null || proj != null) {
+            AppGraph.appScope.launch(Dispatchers.IO) {
+                runCatching { e?.stop() }
+                runCatching { w?.finish() }
+                runCatching { proj?.stop() }
+            }
+        }
+        RecorderBus.reset()
+        runCatching { WidgetUpdater.update(this, force = true) }
         scope.cancel()
         super.onDestroy()
     }
@@ -350,6 +435,9 @@ class RecordingService : Service(), OverlayController.Callbacks, ScreenRecorderE
         const val ACTION_STOP = "com.clipforge.recorder.STOP"
         const val ACTION_MARKER = "com.clipforge.recorder.MARKER"
         const val ACTION_SAVE_REPLAY = "com.clipforge.recorder.SAVE_REPLAY"
+        const val ACTION_HIDE_CONTROLS = "com.clipforge.recorder.HIDE_CONTROLS"
+        const val ACTION_SHOW_CONTROLS = "com.clipforge.recorder.SHOW_CONTROLS"
+        const val EXTRA_CAPTURE_MODE = "capture_mode"
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_DATA = "projection_data"
         const val EXTRA_REPLAY_ONLY = "replay_only"

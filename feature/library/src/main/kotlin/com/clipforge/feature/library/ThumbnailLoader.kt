@@ -10,19 +10,26 @@ import java.io.File
 
 data class ThumbInfo(val bitmap: Bitmap?, val durationMs: Long)
 
-/** Decodes small previews off the main thread and caches them (keyed by path + mtime). */
+/** Decodes small previews off the main thread and caches by byte size (bounded to 6 MiB). */
 object ThumbnailLoader {
-    private val cache = object : LruCache<String, ThumbInfo>(64) {}
+    private const val MAX_CACHE_BYTES = 6 * 1024 * 1024
+    private val cache = object : LruCache<String, ThumbInfo>(MAX_CACHE_BYTES) {
+        override fun sizeOf(key: String, value: ThumbInfo): Int = value.bitmap?.byteCount ?: 0
+    }
+
+    fun trimMemory() { cache.evictAll() }
 
     suspend fun load(file: File, targetPx: Int = 240): ThumbInfo = withContext(Dispatchers.IO) {
-        val key = "${file.absolutePath}:${file.lastModified()}"
+        val key = "${file.absolutePath}:${file.lastModified()}:$targetPx"
         cache.get(key)?.let { return@withContext it }
         val info = try {
-            if (file.extension.lowercase() in LibraryItem.VIDEO_EXT) loadVideo(file, targetPx) else loadImage(file, targetPx)
+            if (file.extension.lowercase() in LibraryItem.VIDEO_EXT) loadVideo(file, targetPx)
+            else if (file.extension.lowercase() in LibraryItem.IMAGE_EXT) loadImage(file, targetPx)
+            else ThumbInfo(null, 0L)
         } catch (e: Exception) {
             ThumbInfo(null, 0)
         }
-        cache.put(key, info)
+        if (info.bitmap != null) cache.put(key, info)
         info
     }
 
@@ -32,9 +39,11 @@ object ThumbnailLoader {
             r.setDataSource(file.absolutePath)
             val dur = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
             val frame = r.getFrameAtTime(minOf(500_000L, dur * 1000 / 2), MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-            val scaled = frame?.let {
+            var scaled: Bitmap? = null
+            frame?.let {
                 val s = targetPx.toFloat() / maxOf(it.width, it.height)
-                if (s < 1f) Bitmap.createScaledBitmap(it, (it.width * s).toInt().coerceAtLeast(1), (it.height * s).toInt().coerceAtLeast(1), true) else it
+                scaled = if (s < 1f) Bitmap.createScaledBitmap(it, (it.width * s).toInt().coerceAtLeast(1), (it.height * s).toInt().coerceAtLeast(1), true) else it
+                if (scaled !== it) it.recycle()
             }
             return ThumbInfo(scaled, dur)
         } finally {

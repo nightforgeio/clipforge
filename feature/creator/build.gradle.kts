@@ -22,6 +22,7 @@ dependencies {
     implementation(project(":core:ui"))
     implementation(project(":core:data"))
     implementation(project(":feature:editor"))
+    implementation(libs.media3.common)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
 }

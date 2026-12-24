@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:background="@drawable/widget_bg" android:padding="12dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+        <ImageView android:layout_width="28dp" android:layout_height="28dp" android:src="@drawable/cf_logo_mark" android:contentDescription="@string/app_name_short" />
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="8dp" android:text="ClipForge" android:textColor="#FFFFFFFF" android:textStyle="bold" android:textSize="16sp" />
+        <TextView android:id="@+id/widget_status" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Ready" android:textColor="#FFC9BFFF" android:textSize="12sp" />
+    </LinearLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:orientation="horizontal">
+        <Button android:id="@+id/widget_record" android:layout_width="0dp" android:layout_height="44dp" android:layout_weight="1" android:text="@string/widget_record" android:textSize="12sp" />
+        <Button android:id="@+id/widget_shot" android:layout_width="0dp" android:layout_height="44dp" android:layout_weight="1" android:layout_marginStart="6dp" android:text="@string/rec_quick_screenshot" android:textSize="12sp" />
+        <Button android:id="@+id/widget_stop" android:layout_width="0dp" android:layout_height="44dp" android:layout_weight="1" android:layout_marginStart="6dp" android:text="@string/action_stop" android:textSize="12sp" android:visibility="gone" />
+    </LinearLayout>
+</LinearLayout>

@@ -97,4 +97,14 @@ class CreatorLogicTest {
         assertFalse(ReminderMath.shouldSchedule(item.copy(remind = false), 1_000))
         assertNotNull(item.id)
     }
+
+    @Test fun studioSeedParsesKnownToolAndPreservesSource() {
+        assertEquals("" to "", parseStudioSeed(null))
+        assertEquals("" to "", parseStudioSeed(""))
+        assertEquals("" to "", parseStudioSeed("STUDIO"))
+        assertEquals("STORAGE" to "", parseStudioSeed("STORAGE"))
+        assertEquals("COMPRESS" to "content://media/1", parseStudioSeed("COMPRESS|content://media/1"))
+        assertEquals("GIF" to "file:///a|b.mp4", parseStudioSeed("GIF|file:///a|b.mp4"))
+        assertEquals("" to "uri", parseStudioSeed("UNKNOWN|uri"))
+    }
 }

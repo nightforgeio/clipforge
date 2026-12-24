@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="overlay_hide_controls">बटन छिपाएँ</string>
+    <string name="overlay_show_controls">बटन दिखाएँ</string>
+    <string name="rec_capture_mode">क्या रिकॉर्ड करें</string>
+    <string name="rec_capture_single">सिर्फ़ एक ऐप</string>
+    <string name="rec_capture_full">पूरी स्क्रीन</string>
+    <string name="rec_capture_single_desc">Android 14+ पर पुष्टि स्क्रीन में “एक ऐप” चुनें। सिर्फ़ वही ऐप रिकॉर्ड होगा; अन्य ऐप्स, सूचनाएँ और ClipForge का फ़्लोटिंग बटन वीडियो में नहीं आएँगे।</string>
+    <string name="rec_single_app_fallback">सिर्फ़ एक ऐप रिकॉर्ड करने के लिए Android 14 या नया चाहिए। पुराने Android पर पूरी स्क्रीन रिकॉर्ड होगी।</string>
+    <string name="rec_overlay_privacy">वीडियो से फ़्लोटिंग बटन छिपाएँ</string>
+    <string name="rec_overlay_privacy_desc">सिर्फ़ बटन को secure फ़्लैग देता है ताकि स्क्रीन रिकॉर्डिंग में न आए, पर आपके फ़ोन पर दिखता रहे।</string>
+    <string name="rec_auto_fade">बटन अपने-आप धुंधला करें</string>
+    <string name="rec_privacy_honest_note">बटन कहाँ दिख सकता है: कुछ OEM स्किन FLAG_SECURE का सम्मान नहीं करतीं (पहले 5 सेकंड की जाँच करें)। वॉटरमार्क और स्क्रीन ड्रॉइंग जान-बूझकर वीडियो में आते हैं।</string>
+    <string name="rec_warn_facecam_unavailable">फ़ेसकैम शुरू नहीं हुआ। कैमरा और अन्य ऐप्स पर दिखाने की अनुमति दें।</string>
+    <string name="rec_screenshot_saved">स्क्रीनशॉट सहेजा गया:</string>
+    <string name="rec_screenshot_saved_private">स्क्रीनशॉट ऐप स्टोरेज में सहेजा गया:</string>
+    <string name="rec_screenshot_failed">स्क्रीनशॉट नहीं लिया जा सका।</string>
+    <string name="screenshot_working">स्क्रीनशॉट लिया जा रहा है…</string>
+    <string name="rec_screenshot_busy">रिकॉर्डिंग चालू न होने पर ही स्क्रीनशॉट लिया जा सकता है (रिकॉर्डिंग से फ़्रेम निकालने के लिए एडिटर इस्तेमाल करें)।</string>
+</resources>

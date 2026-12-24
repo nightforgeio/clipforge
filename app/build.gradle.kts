@@ -23,8 +23,8 @@ android {
         applicationId = "com.clipforge.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = (System.getenv("CF_VERSION_CODE")?.toIntOrNull()) ?: 1
-        versionName = "0.1.0"
+        versionCode = (System.getenv("CF_VERSION_CODE")?.toIntOrNull()) ?: 20000
+        versionName = "0.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -42,8 +42,9 @@ android {
 
     buildTypes {
         release {
-            // R8 is intentionally off: the app could not be device-tested for keep-rule regressions.
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (signingValue("CF_KEYSTORE_PATH", "storeFile") != null) {
                 signingConfig = signingConfigs.getByName("release")
             }
@@ -54,7 +55,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
     kotlinOptions { jvmTarget = "17" }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     packaging { resources.excludes += "/META-INF/{AL2.0,LGPL2.1}" }
     testOptions { unitTests.isReturnDefaultValues = true }
 }
@@ -68,6 +72,7 @@ dependencies {
     implementation(project(":feature:creator"))
     implementation(libs.androidx.appcompat)
     implementation(libs.material)
+    implementation(libs.androidx.splashscreen)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.navigation.compose)
     testImplementation(libs.junit)

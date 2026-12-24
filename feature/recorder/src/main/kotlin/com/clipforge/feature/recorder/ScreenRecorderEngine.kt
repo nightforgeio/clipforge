@@ -29,6 +29,7 @@ class ScreenRecorderEngine(
     interface Listener {
         fun onFatalError(failure: Failure, detail: String?)
         fun onProjectionStopped()
+        fun onAudioFailure() {}
     }
 
     private val sinks = CopyOnWriteArrayList<SampleSink>()
@@ -38,10 +39,13 @@ class ScreenRecorderEngine(
     private var thread: HandlerThread? = null
     private var drainThread: Thread? = null
     private var audio: AudioCapture? = null
+    private var callbackThread: HandlerThread? = null
+    private var projectionCallback: MediaProjection.Callback? = null
     @Volatile private var running = false
     @Volatile private var stopped = false
     private var skewUs = 0L
     private var skewChecked = false
+    private var lastSkewAdjustUs = 0L
     var currentBitrateKbps = plan.videoBitrateKbps; private set
     var actualPlan: RecordingPlan = plan; private set
 
@@ -49,18 +53,27 @@ class ScreenRecorderEngine(
 
     /** Creates the encoder (with fallbacks) and audio pipeline. Must run before [addSink]/[start]. */
     fun prepare(): AudioPrep {
-        projection.registerCallback(object : MediaProjection.Callback() {
-            override fun onStop() { if (!stopped) listener.onProjectionStopped() }
-        }, Handler(HandlerThread("cf-proj-cb").also { it.start() }.looper))
-        configureVideo()
-        var prep = AudioPrep(false, false)
-        if (audioPlan.mic || audioPlan.internal) {
-            val a = AudioCapture(projection, audioPlan) { sinks }
-            a.onFailure = { Log.w(TAG, "audio stopped: $it") }
-            prep = a.prepare()
-            if (prep.any) audio = a else a.stop()
+        try {
+            val cbThread = HandlerThread("cf-proj-cb").also { it.start() }
+            callbackThread = cbThread
+            val callback = object : MediaProjection.Callback() {
+                override fun onStop() { if (!stopped) listener.onProjectionStopped() }
+            }
+            projectionCallback = callback
+            projection.registerCallback(callback, Handler(cbThread.looper))
+            configureVideo()
+            var prep = AudioPrep(false, false)
+            if (audioPlan.mic || audioPlan.internal) {
+                val a = AudioCapture(projection, audioPlan) { sinks }
+                a.onFailure = { Log.w(TAG, "audio stopped: $it"); listener.onAudioFailure() }
+                prep = a.prepare()
+                if (prep.any) audio = a else a.stop()
+            }
+            return prep
+        } catch (e: Exception) {
+            stop()
+            throw e
         }
-        return prep
     }
 
     private fun configureVideo() {
@@ -77,8 +90,10 @@ class ScreenRecorderEngine(
                     setInteger(MediaFormat.KEY_BIT_RATE, p.videoBitrateKbps * 1000)
                     setInteger(MediaFormat.KEY_FRAME_RATE, p.fps)
                     setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-                    setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
-                    setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 500_000L)
+                    setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR)
+                    // Repeat the previous frame every 100 ms so static scenes keep a steady frame cadence
+                    // (no long frozen/black spans) and the video track duration stays aligned with audio.
+                    setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L)
                     if (Build.VERSION.SDK_INT >= 23) setInteger(MediaFormat.KEY_PRIORITY, 0)
                 }
                 val info = DeviceProbe.selectEncoder()
@@ -98,19 +113,26 @@ class ScreenRecorderEngine(
     }
 
     fun start() {
-        val c = checkNotNull(codec)
-        val surface = checkNotNull(inputSurface)
-        clock.start()
-        c.start()
-        running = true
-        val ht = HandlerThread("cf-display").also { it.start() }
-        thread = ht
-        display = projection.createVirtualDisplay(
-            "ClipForge", actualPlan.width, actualPlan.height, actualPlan.densityDpi,
-            DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, Handler(ht.looper),
-        )
-        drainThread = Thread({ drainVideo(c) }, "cf-video").also { it.start() }
-        audio?.start()
+        try {
+            val c = checkNotNull(codec)
+            val surface = checkNotNull(inputSurface)
+            clock.start()
+            c.start()
+            running = true
+            val ht = HandlerThread("cf-display").also { it.start() }
+            thread = ht
+            val vd = projection.createVirtualDisplay(
+                "ClipForge", actualPlan.width, actualPlan.height, actualPlan.densityDpi,
+                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, Handler(ht.looper),
+            )
+            if (vd == null) throw IllegalStateException("Could not create virtual display")
+            display = vd
+            drainThread = Thread({ drainVideo(c) }, "cf-video").also { it.start() }
+            audio?.start()
+        } catch (e: Exception) {
+            stop()
+            throw e
+        }
     }
 
     fun pause() = clock.pause()
@@ -137,16 +159,35 @@ class ScreenRecorderEngine(
         if (stopped) return
         stopped = true
         runCatching { display?.release() }
+        display = null
+        projectionCallback?.let { cb -> runCatching { projection.unregisterCallback(cb) } }
+        projectionCallback = null
+        callbackThread?.quitSafely(); callbackThread = null
         runCatching { codec?.signalEndOfInputStream() }
-        drainThread?.join(5_000)
+        // Give the drain thread a chance to flush the EOS; if it does not, stop it before releasing codec.
+        val drain = drainThread
+        if (drain != null && drain !== Thread.currentThread()) {
+            runCatching { drain.join(3_000) }
+            if (drain.isAlive) {
+                running = false
+                drain.interrupt()
+                runCatching { drain.join(2_000) }
+            }
+        }
         running = false
+        drainThread = null
         audio?.stop()
-        runCatching { codec?.stop() }
-        runCatching { codec?.release() }
-        runCatching { inputSurface?.release() }
+        if (drain?.isAlive != true) {
+            runCatching { codec?.stop() }
+            runCatching { codec?.release() }
+            runCatching { inputSurface?.release() }
+        } else {
+            // Releasing a codec while its drain thread is blocked in dequeue can crash the process.
+            Log.w(TAG, "Video drain thread did not stop in time; skipping unsafe codec release")
+        }
         runCatching { projection.stop() }
-        thread?.quitSafely()
-        codec = null; inputSurface = null; display = null
+        thread?.quitSafely(); thread = null
+        codec = null; inputSurface = null
     }
 
     private fun drainVideo(c: MediaCodec) {
@@ -183,12 +224,22 @@ class ScreenRecorderEngine(
         }
     }
 
-    /** Frame timestamps should share the monotonic clock with audio; if not, shift them once. */
+    /**
+     * Frame timestamps should share the monotonic clock with audio; if not, shift them. The offset is
+     * re-checked periodically and smoothed so encoders whose clock drifts over long recordings (or
+     * across pauses) stay aligned with the audio track instead of slowly falling out of sync.
+     */
     private fun skew(ptsUs: Long): Long {
+        val now = System.nanoTime() / 1000
+        val diff = now - ptsUs
         if (!skewChecked) {
             skewChecked = true
-            val diff = System.nanoTime() / 1000 - ptsUs
             skewUs = if (abs(diff) > 2_000_000L) diff else 0L
+            lastSkewAdjustUs = now
+        } else if (now - lastSkewAdjustUs >= 5_000_000L) {
+            val target = if (abs(diff) > 2_000_000L) diff else skewUs
+            skewUs += (target - skewUs) / 8
+            lastSkewAdjustUs = now
         }
         return skewUs
     }

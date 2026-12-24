@@ -1,5 +1,6 @@
 package com.clipforge.feature.creator
 
+import com.clipforge.core.data.AppGraph
 import com.clipforge.core.ui.R
 import android.Manifest
 import android.content.pm.PackageManager
@@ -38,7 +39,11 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.clipforge.core.ui.*
+import com.clipforge.feature.editor.HindiCreatorPresets
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.time.Instant
 import java.time.LocalDateTime
@@ -61,7 +66,8 @@ internal fun NotesScreen(vm: CreatorViewModel, onBack: () -> Unit) {
 
     fun close() {
         val id = editingId
-        if (id != null && (title.isNotBlank() || body.isNotBlank())) vm.saveNote((notes.firstOrNull { it.id == id } ?: IdeaNote(id = id, title = "")).copy(title = title.ifBlank { untitled }, body = body))
+        val existing = id != null && notes.any { it.id == id }
+        if (id != null && (existing || title.isNotBlank() || body.isNotBlank())) vm.saveNote((notes.firstOrNull { it.id == id } ?: IdeaNote(id = id, title = "")).copy(title = title.ifBlank { untitled }, body = body))
         editingId = null
     }
     androidx.activity.compose.BackHandler(enabled = editingId != null) { close() }
@@ -121,14 +127,24 @@ internal fun ScriptsScreen(vm: CreatorViewModel, onBack: () -> Unit, onTelepromp
     var confirmDelete by remember { mutableStateOf(false) }
     val untitled = stringResource(R.string.notes_untitled)
 
-    fun save() { val id = editingId ?: return; vm.saveScript(ScriptDoc(id = id, title = title.ifBlank { untitled }, body = body)) }
-    fun close() { if (title.isNotBlank() || body.isNotBlank()) save(); editingId = null }
+    val scope = rememberCoroutineScope()
+    fun save(): kotlinx.coroutines.Job? { val id = editingId ?: return null; return vm.saveScript(ScriptDoc(id = id, title = title.ifBlank { untitled }, body = body)) }
+    fun close() {
+        val id = editingId
+        val existing = id != null && scripts.any { it.id == id }
+        if (id != null && (existing || title.isNotBlank() || body.isNotBlank())) save()
+        editingId = null
+    }
     androidx.activity.compose.BackHandler(enabled = editingId != null) { close() }
 
     if (editingId != null) {
         Column(Modifier.padding(horizontal = 12.dp)) {
             SubHeader(stringResource(R.string.ct_scripts), ::close) {
-                IconButton(onClick = { save(); editingId?.let(onTeleprompter) }, modifier = Modifier.size(48.dp)) { Icon(Icons.Rounded.Subject, stringResource(R.string.ct_teleprompter)) }
+                IconButton(onClick = {
+                    val id = editingId
+                    val job = save()
+                    scope.launch { job?.join(); if (id != null) onTeleprompter(id) }
+                }, modifier = Modifier.size(48.dp)) { Icon(Icons.Rounded.Subject, stringResource(R.string.ct_teleprompter)) }
                 IconButton(onClick = { confirmDelete = true }, modifier = Modifier.size(48.dp)) { Icon(Icons.Rounded.Delete, stringResource(R.string.action_delete)) }
             }
             OutlinedTextField(title, { title = it.take(100) }, Modifier.fillMaxWidth(), label = { Text(stringResource(R.string.notes_title)) }, singleLine = true)
@@ -194,6 +210,12 @@ internal fun TitlesScreen(snackbar: SnackbarHostState, onBack: () -> Unit) {
         }
         SectionHeader(stringResource(R.string.titles_titles))
         titles.forEach { t -> CopyRow(t, titleLen = true) { copy(t) } }
+        SectionHeader(stringResource(R.string.editor_hindi_text))
+        val hindiTopic = topic.ifBlank { "गेमिंग" }
+        HindiCreatorPresets.titles.forEach { tpl -> val t = TemplateEngine.fill(tpl, vars + mapOf("topic" to hindiTopic)); CopyRow(t, titleLen = true) { copy(t) } }
+        SectionHeader(stringResource(R.string.titles_topic))
+        HindiCreatorPresets.hooks.forEach { tpl -> val h = TemplateEngine.fill(tpl, mapOf("topic" to hindiTopic)); CopyRow(h, titleLen = false) { copy(h) } }
+        TextButton(onClick = { copy(HindiCreatorPresets.baseTags.joinToString(" ")) }, modifier = Modifier.padding(horizontal = 16.dp).heightIn(min = 48.dp)) { Text(HindiCreatorPresets.baseTags.joinToString(" ")) }
         SectionHeader(stringResource(R.string.titles_description))
         ChoiceChips(options = listOf(0 to stringResource(R.string.titles_desc_basic), 1 to stringResource(R.string.titles_desc_tutorial), 2 to stringResource(R.string.titles_desc_review)), selected = descIdx, onSelect = { descIdx = it })
         CfCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) { Text(descs[descIdx], Modifier.padding(14.dp), style = MaterialTheme.typography.bodyMedium) }
@@ -268,19 +290,19 @@ internal fun ChecklistScreen(vm: CreatorViewModel, onBack: () -> Unit) {
         Text(stringResource(if (done == total) R.string.chk_all_done else R.string.chk_progress, done, total), Modifier.padding(16.dp), style = MaterialTheme.typography.titleMedium)
         Checklists.BUILT_IN.forEach { (group, ids) ->
             SectionHeader(stringResource(CHK_GROUP.getValue(group)))
-            ids.forEach { id -> CheckRow(stringResource(CHK_TEXT.getValue(id)), id in doc.checked) { vm.saveChecklist(Checklists.toggle(doc, id)) } }
+            ids.forEach { id -> CheckRow(stringResource(CHK_TEXT.getValue(id)), id in doc.checked) { vm.mutateChecklist(doc.id) { Checklists.toggle(it, id) } } }
         }
         if (doc.custom.isNotEmpty()) SectionHeader(stringResource(R.string.chk_group_custom))
         doc.custom.forEach { text ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.weight(1f)) { CheckRow(text, "custom:$text" in doc.checked) { vm.saveChecklist(Checklists.toggle(doc, "custom:$text")) } }
-                IconButton(onClick = { vm.saveChecklist(doc.copy(custom = doc.custom - text, checked = doc.checked - "custom:$text")) }, modifier = Modifier.size(48.dp)) { Icon(Icons.Rounded.Close, stringResource(R.string.action_delete)) }
+                Box(Modifier.weight(1f)) { CheckRow(text, "custom:$text" in doc.checked) { vm.mutateChecklist(doc.id) { Checklists.toggle(it, "custom:$text") } } }
+                IconButton(onClick = { vm.mutateChecklist(doc.id) { it.copy(custom = it.custom - text, checked = it.checked - "custom:$text") } }, modifier = Modifier.size(48.dp)) { Icon(Icons.Rounded.Close, stringResource(R.string.action_delete)) }
             }
         }
         TextButton(onClick = { addingItem = true }, modifier = Modifier.padding(8.dp).heightIn(min = 48.dp)) { Text(stringResource(R.string.chk_add_item)) }
         Spacer(Modifier.height(24.dp))
     }
-    if (addingItem) com.clipforge.feature.editor.TextInputDialog(stringResource(R.string.chk_add_item), "", stringResource(R.string.action_ok), { t -> if (t !in doc.custom) vm.saveChecklist(doc.copy(custom = doc.custom + t)); addingItem = false }, { addingItem = false }, singleLine = true)
+    if (addingItem) com.clipforge.feature.editor.TextInputDialog(stringResource(R.string.chk_add_item), "", stringResource(R.string.action_ok), { t -> vm.mutateChecklist(doc.id) { if (t in it.custom) it else it.copy(custom = it.custom + t) }; addingItem = false }, { addingItem = false }, singleLine = true)
     if (confirmDelete) ConfirmDialog(stringResource(R.string.notes_delete_title), stringResource(R.string.notes_delete_message), stringResource(R.string.action_delete), { vm.deleteChecklist(doc.id); openId = null; confirmDelete = false }, { confirmDelete = false })
 }
 
@@ -378,7 +400,7 @@ private fun CalendarEditDialog(item: CalendarItem, onDismiss: () -> Unit, onSave
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(stringResource(R.string.cal_remind), Modifier.weight(1f)); Switch(remind, { remind = it })
                 }
-                if (remind) ChoiceChips(options = listOf(0 to stringResource(R.string.cal_lead_0), 15 to "15 min", 60 to "1 h", 1440 to "1 d"), selected = lead, onSelect = { lead = it })
+                if (remind) ChoiceChips(options = listOf(0 to stringResource(R.string.cal_lead_0), 15 to stringResource(R.string.cal_lead_15), 60 to stringResource(R.string.cal_lead_60), 1440 to stringResource(R.string.cal_lead_1440)), selected = lead, onSelect = { lead = it })
                 if (remind) Text(stringResource(R.string.cal_inexact_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
@@ -424,6 +446,7 @@ private fun CalendarEditDialog(item: CalendarItem, onDismiss: () -> Unit, onSave
 internal fun TeleprompterPicker(vm: CreatorViewModel, onBack: () -> Unit, onRun: (String) -> Unit) {
     val scripts by vm.scripts.collectAsStateWithLifecycle()
     var quick by rememberSaveable { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
     val quickTitle = stringResource(R.string.prompter_quick_title)
     Column(Modifier.verticalScroll(rememberScrollState())) {
         SubHeader(stringResource(R.string.ct_teleprompter), onBack)
@@ -434,7 +457,8 @@ internal fun TeleprompterPicker(vm: CreatorViewModel, onBack: () -> Unit, onRun:
         SectionHeader(stringResource(R.string.prompter_quick))
         OutlinedTextField(quick, { quick = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(min = 140.dp), label = { Text(stringResource(R.string.prompter_paste)) })
         BigButton(stringResource(R.string.prompter_start), {
-            val s = ScriptDoc(id = "quick", title = quickTitle, body = quick); vm.saveScript(s); onRun("quick")
+            val s = ScriptDoc(id = "quick", title = quickTitle, body = quick)
+            scope.launch { vm.saveScript(s).join(); onRun("quick") }
         }, Modifier.fillMaxWidth().padding(16.dp), Icons.Rounded.PlayArrow, enabled = quick.isNotBlank())
     }
 }
@@ -442,7 +466,16 @@ internal fun TeleprompterPicker(vm: CreatorViewModel, onBack: () -> Unit, onRun:
 @Composable
 internal fun TeleprompterScreen(scriptId: String, onBack: () -> Unit) {
     var script by remember { mutableStateOf<ScriptDoc?>(null) }
-    LaunchedEffect(scriptId) { script = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { CreatorStores.scripts.read(scriptId) } }
+    LaunchedEffect(scriptId) {
+        AppGraph.dataRevision.collect {
+            val (rev, doc) = withContext(Dispatchers.IO) {
+                AppGraph.withDataReadLock {
+                    AppGraph.dataRevision.value to runCatching { CreatorStores.scripts.read(scriptId) }.getOrNull()
+                }
+            }
+            if (rev == AppGraph.dataRevision.value) script = doc
+        }
+    }
     var playing by remember { mutableStateOf(false) }
     var speed by rememberSaveable { mutableStateOf(60f) }
     var fontSp by rememberSaveable { mutableStateOf(40f) }
@@ -493,4 +526,9 @@ internal fun TeleprompterScreen(scriptId: String, onBack: () -> Unit) {
 }
 
 @Composable
-fun CreatorEntry(snackbar: SnackbarHostState, onOpenProject: (String) -> Unit) = CreatorHub(snackbar, onOpenProject)
+fun CreatorEntry(
+    snackbar: SnackbarHostState,
+    onOpenProject: (String) -> Unit,
+    initialVideoTool: String? = null,
+    onConsumeInitialTool: () -> Unit = {},
+) = CreatorHub(snackbar, onOpenProject, initialVideoTool, onConsumeInitialTool)

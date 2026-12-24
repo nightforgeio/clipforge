@@ -38,6 +38,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.clipforge.core.ui.BigButton
+import com.clipforge.core.ui.BrandLogo
+import androidx.compose.foundation.layout.widthIn
 import com.clipforge.core.ui.R
 import kotlinx.coroutines.launch
 
@@ -58,15 +60,20 @@ fun OnboardingScreen(onFinish: () -> Unit, onPermissions: () -> Unit) {
     val scope = rememberCoroutineScope()
     val last = state.currentPage == pages.lastIndex
     Surface(Modifier.fillMaxSize()) {
-        Column(Modifier.safeDrawingPadding().padding(24.dp)) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(Modifier.safeDrawingPadding().padding(24.dp).widthIn(max = 620.dp).fillMaxWidth()) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = onFinish, modifier = Modifier.height(48.dp)) { Text(stringResource(R.string.onb_skip)) }
             }
             HorizontalPager(state, Modifier.weight(1f)) { i ->
                 val p = pages[i]
                 Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Box(Modifier.size(140.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
-                        Icon(p.icon, null, Modifier.size(72.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                    if (i == 0) {
+                        BrandLogo(Modifier.size(148.dp))
+                    } else {
+                        Box(Modifier.size(140.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer), contentAlignment = Alignment.Center) {
+                            Icon(p.icon, null, Modifier.size(72.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                        }
                     }
                     Spacer(Modifier.height(32.dp))
                     Text(stringResource(p.title), style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
@@ -89,6 +96,7 @@ fun OnboardingScreen(onFinish: () -> Unit, onPermissions: () -> Unit) {
             } else {
                 BigButton(stringResource(R.string.onb_next), { scope.launch { state.animateScrollToPage(state.currentPage + 1) } }, Modifier.fillMaxWidth())
             }
+        }
         }
     }
 }

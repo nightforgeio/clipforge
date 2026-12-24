@@ -6,11 +6,15 @@ import androidx.lifecycle.viewModelScope
 import com.clipforge.core.data.AppGraph
 import com.clipforge.core.data.GalleryExporter
 import com.clipforge.core.data.GalleryResult
+import com.clipforge.core.data.StoragePolicy
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -20,8 +24,10 @@ sealed interface LibraryMessage {
     data class Saved(val where: String) : LibraryMessage
     data class Failed(val reason: String) : LibraryMessage
     data object Deleted : LibraryMessage
-    data object NeedsStoragePermission : LibraryMessage
+    data class NeedsStoragePermission(val item: LibraryItem) : LibraryMessage
 }
+
+data class LibraryStorage(val freeBytes: Long = 0L, val totalAppBytes: Long = 0L, val fileCount: Int = 0)
 
 class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     private val all = MutableStateFlow<List<LibraryItem>>(emptyList())
@@ -29,17 +35,16 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     private val _filter = MutableStateFlow(LibraryFilter.ALL)
     private val _loading = MutableStateFlow(true)
     private val _message = MutableStateFlow<LibraryMessage?>(null)
+    private val _storage = MutableStateFlow(LibraryStorage())
+    val storage: StateFlow<LibraryStorage> = _storage.asStateFlow()
+    private var refreshJob: Job? = null
 
     val query: StateFlow<String> = _query.asStateFlow()
     val filter: StateFlow<LibraryFilter> = _filter.asStateFlow()
     val loading: StateFlow<Boolean> = _loading.asStateFlow()
     val message: StateFlow<LibraryMessage?> = _message.asStateFlow()
     val items: StateFlow<List<LibraryItem>> = combine(all, _query, _filter) { a, q, f -> filterItems(a, q, f) }
-        .let { flow ->
-            val state = MutableStateFlow<List<LibraryItem>>(emptyList())
-            viewModelScope.launch(Dispatchers.Default) { flow.collect { state.value = it } }
-            state.asStateFlow()
-        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     fun setQuery(q: String) { _query.value = q }
     fun setFilter(f: LibraryFilter) { _filter.value = f }
@@ -47,13 +52,16 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     fun fail(reason: String) { _message.value = LibraryMessage.Failed(reason) }
 
     fun refresh() {
-        viewModelScope.launch {
-            val list = withContext(Dispatchers.IO) {
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
                 fun scan(dir: File, kind: LibraryKind) = dir.listFiles { f -> f.isFile && f.extension.lowercase() in LibraryItem.ALL_EXT }
                     ?.map { LibraryItem(it, kind) }.orEmpty()
-                scan(AppGraph.recordingsDir, LibraryKind.RECORDING) + scan(AppGraph.exportsDir, LibraryKind.EXPORT) + scan(AppGraph.designsDir, LibraryKind.DESIGN)
+                val list = scan(AppGraph.recordingsDir, LibraryKind.RECORDING) + scan(AppGraph.exportsDir, LibraryKind.EXPORT) + scan(AppGraph.designsDir, LibraryKind.DESIGN)
+                Triple(list, StoragePolicy.freeBytes(AppGraph.recordingsDir), list.sumOf { it.sizeBytes })
             }
-            all.value = list
+            all.value = result.first
+            _storage.value = LibraryStorage(result.second, result.third, result.first.size)
             _loading.value = false
         }
     }
@@ -61,12 +69,14 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     fun delete(item: LibraryItem) {
         viewModelScope.launch {
             val ok = withContext(Dispatchers.IO) {
-                // Remove sidecar files (e.g. highlight markers) with the video.
                 File(item.file.path + ".markers.json").delete()
                 item.file.delete()
             }
-            _message.value = if (ok) LibraryMessage.Deleted else LibraryMessage.Failed("delete")
-            all.update { list -> list.filterNot { it.file == item.file } }
+            if (ok) {
+                all.update { list -> list.filterNot { it.file == item.file } }
+                _storage.update { it.copy(totalAppBytes = (it.totalAppBytes - item.sizeBytes).coerceAtLeast(0L), fileCount = (it.fileCount - 1).coerceAtLeast(0)) }
+                _message.value = LibraryMessage.Deleted
+            } else _message.value = LibraryMessage.Failed("delete")
         }
     }
 
@@ -74,7 +84,7 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             _message.value = when (val r = GalleryExporter.copy(getApplication(), item.file)) {
                 is GalleryResult.Success -> LibraryMessage.Saved(r.location)
-                GalleryResult.NeedsLegacyPermission -> LibraryMessage.NeedsStoragePermission
+                GalleryResult.NeedsLegacyPermission -> LibraryMessage.NeedsStoragePermission(item)
                 is GalleryResult.Failure -> LibraryMessage.Failed(r.message)
             }
         }

@@ -1,7 +1,12 @@
 package com.clipforge.feature.recorder
 
 import android.media.MediaMetadataRetriever
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.io.File
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 data class RecoveryReport(val kept: Int, val removedDamaged: Int)
 
@@ -10,7 +15,16 @@ data class RecoveryReport(val kept: Int, val removedDamaged: Int)
  * Playable files are kept; unplayable ones are removed because an MP4 without its index cannot be repaired here.
  */
 object RecordingRecovery {
-    fun scan(dir: File): RecoveryReport {
+    private val lock = ReentrantLock()
+    private val _report = MutableStateFlow<RecoveryReport?>(null)
+    val report: StateFlow<RecoveryReport?> = _report.asStateFlow()
+
+    /** Serializes scanning against engine startup so a live recording's journal is never treated as stale. */
+    fun <T> duringSession(block: () -> T): T = lock.withLock(block)
+
+    fun dismiss() { _report.value = null }
+
+    fun scan(dir: File): RecoveryReport = lock.withLock {
         if (RecorderBus.isBusy) return RecoveryReport(0, 0)
         var kept = 0
         var removed = 0
@@ -21,7 +35,9 @@ object RecordingRecovery {
             }
             journal.delete()
         }
-        return RecoveryReport(kept, removed)
+        val result = RecoveryReport(kept, removed)
+        if (result.kept + result.removedDamaged > 0) _report.value = result
+        result
     }
 
     private fun isPlayable(f: File): Boolean {

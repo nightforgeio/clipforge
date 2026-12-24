@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -31,10 +33,14 @@ import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.AddCircle
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.VerticalSplit
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -74,6 +80,7 @@ import com.clipforge.core.ui.ChoiceChips
 import com.clipforge.core.ui.R
 import com.clipforge.core.ui.RationaleDialog
 import com.clipforge.core.ui.SectionHeader
+import com.clipforge.core.ui.SettingSwitch
 import com.clipforge.core.ui.SettingSlider
 import kotlinx.coroutines.launch
 import java.io.File
@@ -224,9 +231,20 @@ internal fun TextPanel(p: Project, playhead: Long, total: Long, vm: EditorViewMo
     FlowRow(Modifier.padding(horizontal = 12.dp)) {
         STICKERS.forEach { e ->
             Text(e, Modifier.size(52.dp).clickable {
-                val o = OverlayItem(kind = OverlayKind.STICKER, text = e, startMs = playhead, endMs = minOf(total, playhead + 3000).coerceAtLeast(playhead + 500))
+                val span = overlaySpan(total, playhead, 3000)
+                val o = OverlayItem(kind = OverlayKind.STICKER, text = e, startMs = span.first, endMs = span.second)
                 vm.edit { it.copy(overlays = it.overlays + o) }; selectedId = o.id
             }.padding(8.dp), style = MaterialTheme.typography.headlineSmall)
+        }
+    }
+    SectionHeader(stringResource(R.string.editor_hindi_text))
+    FlowRow(Modifier.padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        HindiCreatorPresets.phrases.forEach { phrase ->
+            AssistChip(onClick = {
+                val span = overlaySpan(total, playhead, 3500)
+                val o = OverlayItem(kind = OverlayKind.TEXT, text = phrase, startMs = span.first, endMs = span.second)
+                vm.edit { it.copy(overlays = it.overlays + o) }
+            }, label = { Text(phrase, Modifier.padding(vertical = 6.dp)) })
         }
     }
     if (items.isNotEmpty()) SectionHeader(stringResource(R.string.editor_layers))
@@ -241,9 +259,19 @@ internal fun TextPanel(p: Project, playhead: Long, total: Long, vm: EditorViewMo
     }
     if (sel != null) OverlayEditor(sel, total, vm)
     if (adding) TextInputDialog(stringResource(R.string.editor_add_text), "", stringResource(R.string.action_ok), { t ->
-        val o = OverlayItem(kind = OverlayKind.TEXT, text = t, startMs = playhead, endMs = minOf(total, playhead + 3000).coerceAtLeast(playhead + 500))
+        val span = overlaySpan(total, playhead, 3000)
+        val o = OverlayItem(kind = OverlayKind.TEXT, text = t, startMs = span.first, endMs = span.second)
         vm.edit { it.copy(overlays = it.overlays + o) }; selectedId = o.id; adding = false
     }, { adding = false })
+}
+
+/** Returns a non-empty overlay span clamped to the project duration. */
+internal fun overlaySpan(totalMs: Long, playheadMs: Long, durationMs: Long): Pair<Long, Long> {
+    val total = totalMs.coerceAtLeast(0L)
+    if (total <= 0L) return 0L to 0L
+    val start = playheadMs.coerceIn(0L, (total - 1L).coerceAtLeast(0L))
+    val end = (start + durationMs).coerceAtMost(total).coerceAtLeast(start + 1L)
+    return start to end
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -253,7 +281,11 @@ private fun OverlayEditor(o: OverlayItem, total: Long, vm: EditorViewModel) {
     SectionHeader(stringResource(R.string.editor_overlay_timing))
     RangeSlider(
         value = o.startMs.toFloat()..o.endMs.toFloat(),
-        onValueChange = { r -> change { it.copy(startMs = r.start.toLong(), endMs = r.endInclusive.toLong().coerceAtLeast(r.start.toLong() + 200)) } },
+        onValueChange = { r ->
+            val start = r.start.toLong().coerceIn(0L, max(0L, total - 1L))
+            val end = r.endInclusive.toLong().coerceIn(start + 1L, max(start + 1L, total))
+            change { it.copy(startMs = start, endMs = end) }
+        },
         valueRange = 0f..max(1f, total.toFloat()), modifier = Modifier.padding(horizontal = 16.dp),
     )
     SettingSlider(stringResource(R.string.editor_pos_x), "${(o.x * 100).toInt()}%", o.x, 0f..1f, { v -> change { it.copy(x = v) } })
@@ -272,13 +304,73 @@ private fun OverlayEditor(o: OverlayItem, total: Long, vm: EditorViewModel) {
 internal fun CaptionPanel(p: Project, playhead: Long, vm: EditorViewModel) {
     var adding by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<OverlayItem?>(null) }
+    var scriptDialog by remember { mutableStateOf(false) }
+    var micRationale by remember { mutableStateOf(false) }
+    var captionLang by remember { mutableStateOf("en-US") }
     val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) vm.importSrt(u) }
     val captions = p.overlays.filter { it.kind == OverlayKind.CAPTION }.sortedBy { it.startMs }
     val context = LocalContext.current
+    val capState by vm.captionState.collectAsStateWithLifecycle()
+    val captionMicLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted -> micRationale = false; if (granted) vm.generateOfflineCaptions(captionLang) }
+
+    // Offline on-device speech-to-text (Android 13+)
+    CfCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.editor_offline_captions), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+            Text(stringResource(R.string.editor_offline_captions_desc), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            ChoiceChips(
+                title = stringResource(R.string.editor_caption_language),
+                options = listOf("en-US" to "English", "hi-IN" to "हिन्दी"),
+                selected = captionLang,
+                onSelect = { captionLang = it },
+                enabled = capState !is CaptionState.Running,
+            )
+            fun launchGenerate() = vm.generateOfflineCaptions(captionLang)
+            if (capState is CaptionState.Running) {
+                val r = capState as CaptionState.Running
+                Text(stringResource(R.string.caption_progress, r.completed, r.total), style = MaterialTheme.typography.bodyMedium)
+                LinearProgressIndicator(progress = { r.completed.toFloat() / r.total.coerceAtLeast(1) }, Modifier.fillMaxWidth())
+                BigButton(stringResource(R.string.action_cancel), { vm.cancelOfflineCaptions() }, Modifier.fillMaxWidth(), tonal = true)
+            } else {
+                BigButton(stringResource(R.string.editor_generate_captions), {
+                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) launchGenerate()
+                    else micRationale = true
+                }, Modifier.fillMaxWidth(), Icons.Rounded.Subtitles, enabled = p.clips.isNotEmpty())
+                when (val cs = capState) {
+                    is CaptionState.Done -> Text(stringResource(R.string.caption_done, cs.added), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary)
+                    is CaptionState.Failed -> {
+                        val res = when (cs.reason) {
+                            CaptionFailure.ANDROID_13 -> R.string.caption_fail_android13
+                            CaptionFailure.NO_SERVICE -> R.string.caption_fail_service
+                            CaptionFailure.MODEL_UNAVAILABLE -> R.string.caption_fail_model
+                            CaptionFailure.MIC_PERMISSION -> R.string.caption_fail_mic
+                            CaptionFailure.NO_AUDIO -> R.string.caption_fail_audio
+                            CaptionFailure.BUSY -> R.string.caption_fail_busy
+                            CaptionFailure.GENERIC -> R.string.caption_fail_generic
+                        }
+                        Text(stringResource(res), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        if (cs.reason == CaptionFailure.MODEL_UNAVAILABLE || cs.reason == CaptionFailure.NO_SERVICE) {
+                            TextButton(onClick = {
+                                try {
+                                    val pkg = context.packageManager.queryIntentServices(Intent("android.speech.RecognitionService"), 0).firstOrNull()?.serviceInfo?.packageName
+                                    val target = if (pkg != null) Uri.parse("package:$pkg") else Uri.parse("package:${context.packageName}")
+                                    context.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, target).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                } catch (_: Exception) {}
+                            }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.open_speech_settings)) }
+                        }
+                    }
+                    else -> {}
+                }
+            }
+        }
+    }
+
     Text(stringResource(R.string.editor_captions_hint), Modifier.padding(horizontal = 16.dp, vertical = 8.dp), style = MaterialTheme.typography.bodyMedium)
     Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         BigButton(stringResource(R.string.editor_add_caption), { adding = true }, Modifier.weight(1f), Icons.Rounded.AddCircle, enabled = p.clips.isNotEmpty())
     }
+    BigButton(stringResource(R.string.editor_script_timing), { scriptDialog = true }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), Icons.Rounded.TextFields, tonal = true, enabled = p.clips.isNotEmpty())
+    Text(stringResource(R.string.editor_script_timing_hint), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         BigButton(stringResource(R.string.editor_srt_import), { importer.launch(arrayOf("*/*")) }, Modifier.weight(1f), tonal = true)
         BigButton(stringResource(R.string.editor_srt_export), { vm.exportSrt() }, Modifier.weight(1f), tonal = true, enabled = captions.isNotEmpty())
@@ -293,15 +385,28 @@ internal fun CaptionPanel(p: Project, playhead: Long, vm: EditorViewModel) {
         }
     }
     if (adding) TextInputDialog(stringResource(R.string.editor_add_caption), "", stringResource(R.string.action_ok), { t ->
-        val end = minOf(p.totalDurationMs, playhead + 2500).coerceAtLeast(playhead + 500)
-        vm.edit { it.copy(overlays = it.overlays + OverlayItem(kind = OverlayKind.CAPTION, text = t, startMs = playhead, endMs = end)) }; adding = false
+        val span = overlaySpan(p.totalDurationMs, playhead, 2500)
+        vm.edit { it.copy(overlays = it.overlays + OverlayItem(kind = OverlayKind.CAPTION, text = t, startMs = span.first, endMs = span.second)) }; adding = false
     }, { adding = false })
     editing?.let { c ->
         TextInputDialog(stringResource(R.string.editor_edit_caption), c.text, stringResource(R.string.action_ok), { t ->
             vm.edit { pr -> pr.copy(overlays = pr.overlays.map { if (it.id == c.id) it.copy(text = t) else it }) }; editing = null
         }, { editing = null })
     }
-    @Suppress("UNUSED_VARIABLE") val unused = context
+    if (scriptDialog) TextInputDialog(stringResource(R.string.editor_script_timing_title), "", stringResource(R.string.action_ok), { script ->
+        val generated = CaptionTiming.fromScript(script, playhead, p.totalDurationMs)
+        if (generated.isNotEmpty()) vm.edit { it.copy(overlays = it.overlays + generated) }
+        scriptDialog = false
+    }, { scriptDialog = false })
+    if (micRationale) AlertDialog(
+        onDismissRequest = { micRationale = false },
+        title = { Text(stringResource(R.string.rec_ask_mic_title)) },
+        text = { Text(stringResource(R.string.caption_mic_rationale)) },
+        confirmButton = {
+            TextButton(onClick = { captionMicLauncher.launch(Manifest.permission.RECORD_AUDIO) }) { Text(stringResource(R.string.perm_grant)) }
+        },
+        dismissButton = { TextButton(onClick = { micRationale = false; vm.generateOfflineCaptions(captionLang) }) { Text(stringResource(R.string.caption_try_without_mic)) } },
+    )
 }
 
 /* ============================== AUDIO ============================== */
@@ -342,6 +447,7 @@ internal fun AudioPanel(p: Project, playhead: Long, vm: EditorViewModel) {
         options = VoiceEffect.entries.map { it to stringResource(names.getValue(it)) },
         selected = p.voiceEffect, onSelect = { v -> vm.edit { it.copy(voiceEffect = v) } },
     )
+    SettingSwitch(stringResource(R.string.editor_denoise_export), stringResource(R.string.editor_denoise_desc), p.denoiseAudio, { v -> vm.edit { it.copy(denoiseAudio = v) } })
     if (ask) RationaleDialog(
         stringResource(R.string.rec_ask_mic_title), stringResource(R.string.editor_voice_permission), stringResource(R.string.perm_grant),
         { ask = false; mic.launch(Manifest.permission.RECORD_AUDIO) }, { ask = false },
@@ -379,6 +485,30 @@ internal fun ExportPanel(p: Project, vm: EditorViewModel, hasMissing: Boolean) {
     var quality by remember { mutableStateOf(ExportQuality.BALANCED) }
     val scope = rememberCoroutineScope()
     var galleryNote by remember { mutableStateOf<Int?>(null) }
+    var pendingGalleryFile by remember { mutableStateOf<File?>(null) }
+    val galleryPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val f = pendingGalleryFile
+        pendingGalleryFile = null
+        if (granted && f != null) scope.launch {
+            galleryNote = when (GalleryExporter.copy(context, f)) {
+                is GalleryResult.Success -> R.string.editor_saved_gallery
+                GalleryResult.NeedsLegacyPermission -> R.string.editor_gallery_legacy
+                is GalleryResult.Failure -> R.string.editor_gallery_failed
+            }
+        } else if (!granted) galleryNote = R.string.editor_gallery_permission_denied
+    }
+    fun saveGallery(file: File) {
+        scope.launch {
+            when (GalleryExporter.copy(context, file)) {
+                is GalleryResult.Success -> galleryNote = R.string.editor_saved_gallery
+                GalleryResult.NeedsLegacyPermission -> {
+                    pendingGalleryFile = file
+                    galleryPermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                }
+                is GalleryResult.Failure -> galleryNote = R.string.editor_gallery_failed
+            }
+        }
+    }
     val (w, h) = ExportPlanning.frameSize(p, side)
 
     ChoiceChips(stringResource(R.string.editor_export_resolution), listOf(480, 720, 1080).map { it to "${it}p" }, side, { side = it })
@@ -394,6 +524,9 @@ internal fun ExportPanel(p: Project, vm: EditorViewModel, hasMissing: Boolean) {
     if (hasMissing) Text(stringResource(R.string.editor_msg_source_missing), Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.error)
     Text(stringResource(R.string.editor_export_keep_open), Modifier.padding(horizontal = 16.dp, vertical = 4.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
+    BigButton(stringResource(R.string.editor_shorts_export), { galleryNote = null; vm.startShortsExport() }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), Icons.Rounded.Movie, enabled = p.clips.isNotEmpty() && !hasMissing && state !is ExportState.Running)
+    Text(stringResource(R.string.editor_shorts_desc), Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
     when (val s = state) {
         is ExportState.Running -> Column(Modifier.padding(16.dp)) {
             Text(stringResource(R.string.editor_exporting, (s.progress * 100).toInt()), style = MaterialTheme.typography.titleMedium)
@@ -405,15 +538,11 @@ internal fun ExportPanel(p: Project, vm: EditorViewModel, hasMissing: Boolean) {
                 Text(stringResource(R.string.editor_export_done), style = MaterialTheme.typography.titleMedium)
                 Text("${s.file.name} · ${formatBytes(s.file.length())}", style = MaterialTheme.typography.bodyMedium)
                 BigButton(stringResource(R.string.library_save_gallery), {
-                    scope.launch {
-                        galleryNote = when (val r = GalleryExporter.copy(context, s.file)) {
-                            is GalleryResult.Success -> R.string.editor_saved_gallery
-                            GalleryResult.NeedsLegacyPermission -> R.string.editor_gallery_legacy
-                            is GalleryResult.Failure -> R.string.editor_gallery_failed
-                        }
-                    }
+                    saveGallery(s.file)
                 }, Modifier.fillMaxWidth(), Icons.Rounded.IosShare)
-                BigButton(stringResource(R.string.library_share), { shareFile(context, s.file) }, Modifier.fillMaxWidth(), tonal = true)
+                BigButton(stringResource(R.string.library_share), {
+                    if (!shareFile(context, s.file)) galleryNote = R.string.library_share_failed
+                }, Modifier.fillMaxWidth(), tonal = true)
                 galleryNote?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium) }
                 TextButton(onClick = { vm.resetExport() }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.action_ok)) }
             }
@@ -425,10 +554,9 @@ internal fun ExportPanel(p: Project, vm: EditorViewModel, hasMissing: Boolean) {
     }
 }
 
-private fun shareFile(context: Context, file: File) {
-    try {
-        val uri = FileProvider.getUriForFile(context, AppGraph.fileProviderAuthority, file)
-        val send = Intent(Intent.ACTION_SEND).setType(GalleryExporter.mimeFor(file)).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    } catch (_: Exception) {}
-}
+private fun shareFile(context: Context, file: File): Boolean = try {
+    val uri = FileProvider.getUriForFile(context, AppGraph.fileProviderAuthority, file)
+    val send = Intent(Intent.ACTION_SEND).setType(GalleryExporter.mimeFor(file)).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    true
+} catch (_: Exception) { false }

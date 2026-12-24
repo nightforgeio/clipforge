@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhonelinkSetup
 import androidx.compose.material.icons.rounded.SaveAlt
 import androidx.compose.material.icons.rounded.ScreenShare
@@ -76,6 +77,7 @@ fun PermissionsScreen(onBack: () -> Unit) {
     val micLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh++ }
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh++ }
     val storageLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh++ }
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh++ }
 
     fun openAppSettings() = context.startActivity(
         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -98,6 +100,9 @@ fun PermissionsScreen(onBack: () -> Unit) {
                     Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
             }
+        })
+        add(PermissionItem(Icons.Rounded.PhotoCamera, R.string.perm_camera_title, R.string.perm_camera_why, { runtimeStatus(it, Manifest.permission.CAMERA) }) {
+            { cameraLauncher.launch(Manifest.permission.CAMERA) }
         })
         add(PermissionItem(Icons.Rounded.ScreenShare, R.string.perm_projection_title, R.string.perm_projection_why, { Access.NO_PROMPT }))
         if (Build.VERSION.SDK_INT <= 28) {

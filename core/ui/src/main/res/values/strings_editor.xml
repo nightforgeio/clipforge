@@ -110,6 +110,7 @@
     <string name="editor_saved_gallery">Saved to your gallery (Movies/ClipForge).</string>
     <string name="editor_gallery_legacy">Open Library, choose this file and “Save to gallery” to allow storage access.</string>
     <string name="editor_gallery_failed">Could not save to the gallery.</string>
+    <string name="editor_gallery_permission_denied">Storage permission was denied, so the video could not be saved to the gallery.</string>
 
     <string name="editor_msg_nothing_split">Move the playhead inside a clip, away from its edges, to split.</string>
     <string name="editor_msg_nothing_cut">Choose two different points to cut between, leaving some video.</string>
@@ -119,6 +120,7 @@
     <string name="editor_msg_source_missing">A source video is missing or no longer accessible. Delete that clip or re-add the video.</string>
     <string name="editor_msg_srt_saved">Captions saved:</string>
     <string name="editor_msg_srt_imported">Captions imported:</string>
+    <string name="editor_msg_save_failed">Could not save the project.</string>
     <string name="editor_msg_exported">Exported:</string>
     <string name="editor_msg_export_failed">Export failed:</string>
 </resources>

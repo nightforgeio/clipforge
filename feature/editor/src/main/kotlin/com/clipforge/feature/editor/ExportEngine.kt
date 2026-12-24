@@ -95,6 +95,13 @@ object FilterEffects {
 object OverlayPainter {
     fun draw(items: List<OverlayItem>, w: Int, h: Int): Bitmap {
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        drawInto(items, w, h, bmp)
+        return bmp
+    }
+
+    /** Draws into an existing bitmap after clearing it, so repeated overlay changes do not allocate new bitmaps. */
+    fun drawInto(items: List<OverlayItem>, w: Int, h: Int, bmp: Bitmap) {
+        bmp.eraseColor(0)
         val canvas = Canvas(bmp)
         for (o in items) {
             val px = (o.size * h).coerceAtLeast(12f)
@@ -115,7 +122,6 @@ object OverlayPainter {
             layout.draw(canvas)
             canvas.restore()
         }
-        return bmp
     }
 
     private fun widest(text: String, paint: TextPaint) = text.split("\n").maxOf { Layout.getDesiredWidth(it, paint) }
@@ -129,9 +135,12 @@ private class TimelineTextOverlay(private val items: List<OverlayItem>, private 
         val t = presentationTimeUs / 1000
         val active = items.filter { t >= it.startMs && t < it.endMs }
         val k = active.joinToString(",") { it.id }
-        val cached = bmp
-        if (cached == null || k != key) { bmp = OverlayPainter.draw(active, w, h); key = k }
-        return bmp!!
+        val cached = bmp ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { bmp = it }
+        if (k != key) {
+            OverlayPainter.drawInto(active, w, h, cached)
+            key = k
+        }
+        return cached
     }
 }
 
@@ -184,7 +193,7 @@ sealed interface ExportState {
 
 @UnstableApi
 object CompositionBuilder {
-    fun build(project: Project, opts: ExportOptions): Composition {
+    fun build(project: Project, opts: ExportOptions, context: Context? = null): Composition {
         require(project.clips.isNotEmpty()) { "Project has no clips" }
         val (w, h) = ExportPlanning.frameSize(project, opts.shortSide)
         val total = project.totalDurationMs
@@ -195,6 +204,7 @@ object CompositionBuilder {
 
         val video = mutableListOf<Effect>(Presentation.createForWidthAndHeight(w, h, Presentation.LAYOUT_SCALE_TO_FIT_WITH_CROP))
         video += FilterEffects.forProject(project)
+        if (context != null) video += VisualEffectFactory.customEffects(context, project)
         val overlays = mutableListOf<TextureOverlay>()
         if (project.overlays.isNotEmpty()) overlays += TimelineTextOverlay(project.overlays, w, h)
         val fades = FadeCurve.hasAnyFade(project)
@@ -203,6 +213,7 @@ object CompositionBuilder {
 
         val audio = mutableListOf<AudioProcessor>()
         if (fades) audio += TimelineGainProcessor { t -> 1f - FadeCurve.coverAt(project, t) }
+        if (project.denoiseAudio) audio += VoiceDenoiseProcessor()
 
         return Composition.Builder(sequences)
             .setEffects(Effects(audio, video))
@@ -225,7 +236,7 @@ object CompositionBuilder {
                 audio += pair.first; video += pair.second
             }
             if (voice != VoiceEffect.NONE) audio += SonicAudioProcessor().apply { setPitch(voice.pitch) }
-            val g = if (c.muted) 0f else c.volume
+            val g = if (c.muted) 0f else c.volume.coerceIn(0f, 2f)
             if (g != 1f) audio += TimelineGainProcessor { g }
         }
         if (c.zoom != 1f) video += ScaleAndRotateTransformation.Builder().setScale(c.zoom, c.zoom).build()
@@ -239,7 +250,7 @@ object CompositionBuilder {
         if (len < 100) return null
         val mi = MediaItem.Builder().setUri(a.uri)
             .setClippingConfiguration(MediaItem.ClippingConfiguration.Builder().setEndPositionMs(len).build()).build()
-        val gain = a.volume
+        val gain = a.volume.coerceIn(0f, 2f)
         val item = EditedMediaItem.Builder(mi).setRemoveVideo(true)
             .setEffects(Effects(listOf(TimelineGainProcessor { gain }), emptyList())).build()
         val b = EditedMediaItemSequence.Builder()
@@ -255,11 +266,14 @@ class ExportRunner(private val context: Context) {
     private var transformer: Transformer? = null
     private val handler = Handler(Looper.getMainLooper())
     private var polling = false
+    private var generation = 0
+    private var activeOut: File? = null
 
     fun start(project: Project, opts: ExportOptions, out: File, onState: (ExportState) -> Unit) {
         cancel()
+        val gen = generation
         try {
-            val composition = CompositionBuilder.build(project, opts)
+            val composition = CompositionBuilder.build(project, opts, context)
             val (w, h) = ExportPlanning.frameSize(project, opts.shortSide)
             val encoder = DefaultEncoderFactory.Builder(context)
                 .setRequestedVideoEncoderSettings(VideoEncoderSettings.Builder().setBitrate(ExportPlanning.bitrateKbps(w, h, opts.quality) * 1000).build())
@@ -270,15 +284,20 @@ class ExportRunner(private val context: Context) {
                 .setEncoderFactory(encoder)
                 .addListener(object : Transformer.Listener {
                     override fun onCompleted(composition: Composition, exportResult: ExportResult) {
-                        polling = false; transformer = null; onState(ExportState.Done(out))
+                        if (gen != generation) return
+                        polling = false; transformer = null; if (activeOut == out) activeOut = null; onState(ExportState.Done(out))
                     }
                     override fun onError(composition: Composition, exportResult: ExportResult, exportException: ExportException) {
-                        polling = false; transformer = null; out.delete()
+                        // A cancelled/stale transformer must never delete a path that a newer export may own.
+                        if (gen != generation) return
+                        polling = false; transformer = null; if (activeOut == out) activeOut = null
+                        out.delete()
                         onState(ExportState.Failed(exportException.message ?: "export failed (${exportException.errorCodeName})"))
                     }
                 })
                 .build()
             transformer = t
+            activeOut = out
             out.parentFile?.mkdirs()
             t.start(composition, out.absolutePath)
             onState(ExportState.Running(0f))
@@ -287,20 +306,29 @@ class ExportRunner(private val context: Context) {
             handler.post(object : Runnable {
                 override fun run() {
                     val tr = transformer ?: return
-                    if (!polling) return
+                    if (!polling || gen != generation) return
                     if (tr.getProgress(holder) == Transformer.PROGRESS_STATE_AVAILABLE) onState(ExportState.Running(holder.progress / 100f))
                     handler.postDelayed(this, 300)
                 }
             })
         } catch (e: Exception) {
-            polling = false; transformer = null
-            onState(ExportState.Failed(e.message ?: e.javaClass.simpleName))
+            if (gen == generation) {
+                polling = false; transformer = null
+                if (activeOut == out) activeOut = null
+                runCatching { out.delete() }
+                onState(ExportState.Failed(e.message ?: e.javaClass.simpleName))
+            }
         }
     }
 
     fun cancel() {
         polling = false
-        transformer?.cancel()
+        generation++
+        val t = transformer
         transformer = null
+        t?.cancel()
+        val own = activeOut
+        activeOut = null
+        own?.let { f -> runCatching { f.delete() } }
     }
 }
